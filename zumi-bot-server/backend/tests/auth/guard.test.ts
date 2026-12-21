@@ -193,6 +193,34 @@ describe('local mode', () => {
     expect(await gate.authorize(req())).toBe(false)
   })
 
+  describe('port-named cookie', () => {
+    const at = () => gateFor(config({ mode: 'local', origin: 'http://127.0.0.1:4442', localSecret: SECRET }))
+
+    it('accepts the secret under its own port name', async () => {
+      expect(await at().authorize(req({ cookie: `cb_local_4442=${SECRET}` }))).toBe(true)
+    })
+
+    it('still accepts the old name, for an older shell', async () => {
+      expect(await at().authorize(req({ cookie: `cb_local=${SECRET}` }))).toBe(true)
+    })
+
+    it("ignores another port's cookie", async () => {
+      expect(await at().authorize(req({ cookie: `cb_local_4441=${SECRET}` }))).toBe(false)
+    })
+
+    it("is not locked out by another local server's cookie", async () => {
+      const cookie = `cb_local=other-servers-secret-0123456789abcdef; cb_local_4442=${SECRET}`
+      expect(await at().authorize(req({ cookie }))).toBe(true)
+    })
+
+    it('reads the origin when asked, not when built', async () => {
+      const c = config({ mode: 'local', origin: '', localSecret: SECRET })
+      const gate = gateFor(c)
+      c.origin = 'http://127.0.0.1:4442'
+      expect(await gate.authorize(req({ cookie: `cb_local_4442=${SECRET}` }))).toBe(true)
+    })
+  })
+
   it('has no login routes', async () => {
     const gate = local()
     for (const url of ['/login', '/login.css', '/login.js', '/api/login', '/api/logout', '/api/logout-all']) {

@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import { isIP } from 'node:net'
+import { LOCAL_COOKIE, localCookieNames } from '@zumibot/shared/localCookie'
 import type { Config } from '../config'
 import type { Hub } from '../rpc/hub'
 import type { BrowserHub } from '../http/browserSocket'
@@ -16,7 +17,7 @@ export const SESSION_COOKIE = 'cb_session'
 export const HOST_SESSION_COOKIE = '__Host-cb_session'
 export const sessionCookieName = (secure: boolean): string => (secure ? HOST_SESSION_COOKIE : SESSION_COOKIE)
 export const isSecureOrigin = (origin: string): boolean => origin.startsWith('https:')
-export const LOCAL_COOKIE = 'cb_local'
+export { LOCAL_COOKIE }
 
 /** First occurrence wins, so a duplicate cookie cannot override the one the browser sent first. */
 export function parseCookies(header: string | string[] | undefined): Map<string, string> {
@@ -97,8 +98,11 @@ export interface Guard {
 
 export function createGuard(o: { config: Config; auth: AuthStore }): Guard {
   const { config, auth } = o
-  const name = config.mode === 'local' ? LOCAL_COOKIE : sessionCookieName(isSecureOrigin(config.origin))
-  const candidates = (req: IncomingMessage): string[] => parseCookieAll(req.headers.cookie, name).filter(Boolean)
+  // Local: the origin is '' until the server listens, so the names are read per request, not when built.
+  const names = (): string[] =>
+    config.mode === 'local' ? localCookieNames(config.origin) : [sessionCookieName(isSecureOrigin(config.origin))]
+  const candidates = (req: IncomingMessage): string[] =>
+    names().flatMap((n) => parseCookieAll(req.headers.cookie, n)).filter(Boolean)
   const valid = async (t: string): Promise<boolean> =>
     config.mode === 'local' ? !!config.localSecret && secretEquals(t, config.localSecret) : await auth.checkSession(t)
   // Every duplicate is tried; the first that validates wins. Sync callers (token) get the first one that is valid.
