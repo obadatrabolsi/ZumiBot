@@ -56,6 +56,7 @@ let localNoteText = localNote.textContent
 
 const clearError = () => {
   error.textContent = ''
+  pickError.textContent = ''
   url.removeAttribute('aria-invalid')
   port.removeAttribute('aria-invalid')
 }
@@ -154,17 +155,19 @@ function renderFolders() {
   const key = JSON.stringify(folders)
   if (key === shownFolders) return
   shownFolders = key
+  const hadFocus = accountList.contains(document.activeElement)
   const was = checkedAccount()
   const keep = was === otherInput ? 'other' : (was?.value ?? null)
   accountList.replaceChildren(...folders.map(folderRow), otherItem)
-  // The emptied list says why, and leaves Other folder only.
-  accountEmpty.textContent = pf.NO_ACCOUNT
-  accountEmpty.hidden = wsl || folders.length > 0
+  // With no account found anywhere, a hint above the list; the default folder is still listed and can be added.
+  accountEmpty.textContent = pf.noAccountHint(folders)
+  accountEmpty.hidden = wsl || !accountEmpty.textContent
   const choice = pf.firstChoice(folders, keep)
   for (const r of accountList.querySelectorAll('input[name="account"]'))
     r.checked = r === otherInput ? choice === 'other' : r.value === choice
   showPicked()
   applyName()
+  if (hadFocus) (checkedAccount() ?? browse).focus()
 }
 accountList.addEventListener('change', () => {
   pickError.textContent = ''
@@ -184,7 +187,7 @@ browse.addEventListener('click', async () => {
     }
     const f = res.folder
     if (f.usedBy) {
-      pickError.textContent = `That Claude account folder is already used by ${f.usedBy}.`
+      pickError.textContent = pf.usedByError(f.usedBy)
       return
     }
     // A folder the list already shows is checked there, not repeated under Other folder.
@@ -341,6 +344,21 @@ function row(s, i, count) {
   return li
 }
 
+// The folders and the free port as the shell reads them now; the user's choice stays while it is still free.
+function applyAccounts(acc) {
+  wsl = acc?.wsl === true
+  folders = acc?.folders ?? []
+  if (acc && !portEdited) {
+    port.value = String(acc.port)
+    portValue.textContent = port.value
+  }
+  renderFolders()
+}
+// Back from signing in with claude in a terminal: read the folders again, so no "try again" needs a reopen.
+window.addEventListener('focus', () => {
+  if (!busy) void pages.accounts().then(applyAccounts)
+})
+
 async function refresh() {
   const [{ servers }, acc] = await Promise.all([pages.servers(), pages.accounts()])
   for (const id of rowErrors.keys()) if (!servers.some((s) => s.id === id)) rowErrors.delete(id)
@@ -357,17 +375,11 @@ async function refresh() {
   document.getElementById('subtitle').textContent = any
     ? 'The servers this window can show.'
     : "Pick a place for ZumiBot's server. Most people start on this computer."
-  wsl = acc?.wsl === true
-  folders = acc?.folders ?? []
-  if (acc && !portEdited) {
-    port.value = String(acc.port)
-    portValue.textContent = port.value
-  }
-  renderFolders()
+  applyAccounts(acc)
   // Several servers run here, each on its own account folder; in WSL still only one: say so before the user tries.
   const full = wsl && servers.some((s) => pf.runsHere(s.kind))
   localInput.disabled = full
-  localNote.textContent = full ? 'Only one server can run on this computer in WSL.' : localNoteText
+  localNote.textContent = full ? pf.WSL_FULL : localNoteText
   if (full && localInput.checked) form.elements.kind.value = 'vps'
   showKindFields()
 }
@@ -382,7 +394,7 @@ function addRequest() {
   if (wsl) return { kind: 'local', port: Number(port.value) }
   const f = chosenFolder()
   if (f) return pf.addChoice(f, Number(port.value), profileName.value)
-  error.textContent = 'Choose a Claude account folder, or Browse for one.'
+  error.textContent = pf.CHOOSE_FOLDER
   ;(checkedAccount() === otherInput || !checkedAccount() ? browse : checkedAccount()).focus()
   return null
 }

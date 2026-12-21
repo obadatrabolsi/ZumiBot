@@ -30,7 +30,7 @@ export interface Account {
 export interface AccountFolder {
   dir: string
   display: string
-  account: Account
+  account: Account | null // null only for the default folder signed out: the Local server starts without a login
   isDefault: boolean
   shares: string[]
 }
@@ -133,10 +133,12 @@ function sharedNames(dir: string, o: FolderRules): string[] {
   return out
 }
 
+// A profile needs its folder's login; the default folder is the Local server, which starts signed out as it always has.
 function folderOf(dir: string, o: FolderRules): AccountFolder | null {
   const account = readAccount(dir, o)
-  if (!account) return null
-  return { dir, display: displayPath(dir, o), account, isDefault: isDefaultDir(dir, o), shares: sharedNames(dir, o) }
+  const isDefault = isDefaultDir(dir, o)
+  if (!account && !isDefault) return null
+  return { dir, display: displayPath(dir, o), account, isDefault, shares: sharedNames(dir, o) }
 }
 
 const isDir = (path: string): boolean => {
@@ -147,7 +149,7 @@ const isDir = (path: string): boolean => {
   }
 }
 
-/** The default folder, `<home>/.claude` and every `<home>/.claude-*` folder that holds a login, each once, sorted by display. */
+/** The default folder first, signed in or not; then `<home>/.claude` and every `<home>/.claude-*` with a login, once each, by display. */
 export function listAccountFolders(o: FolderRules): AccountFolder[] {
   const p = pathOf(o.platform)
   const candidates = [o.defaultClaudeDir, p.join(o.home, '.claude')]
@@ -166,7 +168,9 @@ export function listAccountFolders(o: FolderRules): AccountFolder[] {
     const f = folderOf(dir, o)
     if (f) out.push(f)
   }
-  return out.sort((a, b) => (a.display < b.display ? -1 : a.display > b.display ? 1 : 0))
+  return out.sort((a, b) =>
+    a.isDefault !== b.isDefault ? (a.isDefault ? -1 : 1) : a.display < b.display ? -1 : a.display > b.display ? 1 : 0
+  )
 }
 
 const SHARE_WORDS: Record<string, string> = { agents: 'agents', skills: 'skills', projects: 'session logs' }
@@ -225,7 +229,7 @@ export function accountChoices(o: FolderRules, entries: readonly ServerEntry[]):
   return listAccountFolders(o).map((f) => choiceOf(f, o, entries))
 }
 
-/** One folder (picked by hand, or re-checked on add) by the same rule as the list; null when it is no absolute path or holds no login. */
+/** One folder (picked by hand, or re-checked on add) by the same rule as the list; null when it is no absolute path, or no login outside the default folder. */
 export function accountChoice(dir: string, o: FolderRules, entries: readonly ServerEntry[]): AccountChoice | null {
   if (typeof dir !== 'string' || !isAbsolute(dir)) return null
   const f = folderOf(dir, o)

@@ -2,8 +2,11 @@
 // script (no module on a file: page), loaded before picker.js. Emails and paths here are text only, never markup.
 globalThis.pickerForm = (() => {
   const NAME_MAX = 24 // a server name's limit (servers.ts)
-  const NO_ACCOUNT =
-    'No signed-in Claude account was found on this computer. Run claude with CLAUDE_CONFIG_DIR set to it and sign in, then try again.'
+  const NO_ACCOUNT = 'No signed-in Claude account was found on this computer.'
+  const SIGNED_OUT = 'not signed in yet: run claude to sign in'
+  const CHOOSE_FOLDER = 'Choose a Claude account folder, or Browse for one.'
+  const WSL_FULL = 'Only one server can run on this computer in WSL.'
+  const usedByError = (label) => `That Claude account folder is already used by ${label}.` // as servers.ts addServer says it
 
   const runsHere = (kind) => kind === 'local' || kind === 'profile'
 
@@ -27,12 +30,15 @@ globalThis.pickerForm = (() => {
     return { value: current.trim() === '' || current === lastAuto ? auto : current, auto }
   }
 
-  const folderMeta = (folder) =>
-    folder.usedBy
-      ? `used by ${folder.usedBy}`
-      : folder.account.org
-        ? `${folder.account.email} · ${folder.account.org}`
-        : folder.account.email
+  // The default folder is listed signed out too (the Local server starts without a login): it says so instead.
+  function folderMeta(folder) {
+    if (folder.usedBy) return `used by ${folder.usedBy}`
+    if (!folder.account) return SIGNED_OUT
+    return folder.account.org ? `${folder.account.email} · ${folder.account.org}` : folder.account.email
+  }
+
+  // A hint, not a stop: the default folder stays listed and can be added signed out.
+  const noAccountHint = (folders) => (folders.some((f) => f.account) ? '' : NO_ACCOUNT)
 
   /** The folder to check: the one kept if still free, else the default, else the first free one, else Other folder. */
   function firstChoice(folders, keep) {
@@ -69,7 +75,10 @@ globalThis.pickerForm = (() => {
   const keptLine = (kept) => `Its chats stay in ${kept}. Add the same account folder again to get them back.`
 
   return Object.freeze({
-    NO_ACCOUNT,
+    CHOOSE_FOLDER,
+    WSL_FULL,
+    usedByError,
+    noAccountHint,
     runsHere,
     folderLabel,
     nameAfter,

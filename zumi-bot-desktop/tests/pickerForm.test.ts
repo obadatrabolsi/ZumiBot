@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 interface Folder {
   dir: string
   display: string
-  account: { email: string; org: string | null }
+  account: { email: string; org: string | null } | null
   isDefault: boolean
   shares: string[]
   usedBy: string | null
@@ -19,7 +19,10 @@ interface Row {
   dataDir: string | null
 }
 interface PickerForm {
-  NO_ACCOUNT: string
+  CHOOSE_FOLDER: string
+  WSL_FULL: string
+  usedByError(label: string): string
+  noAccountHint(folders: Folder[]): string
   runsHere(kind: string): boolean
   folderLabel(folder: Folder | null): string
   nameAfter(current: string, lastAuto: string, folder: Folder | null): { value: string; auto: string }
@@ -72,6 +75,8 @@ describe('manager add form', () => {
     expect(f.folderMeta(folder('/h/.claude-w', { account: { email: 'a@w.com', org: 'Workiom' } }))).toBe('a@w.com · Workiom')
     expect(f.folderMeta(folder('/h/.claude-p'))).toBe('me@example.com')
     expect(f.folderMeta(folder('/h/.claude', { usedBy: 'DigiSou' }))).toBe('used by DigiSou')
+    expect(f.folderMeta(folder('/h/.claude', { isDefault: true, account: null }))).toBe('not signed in yet: run claude to sign in')
+    expect(f.folderMeta(folder('/h/.claude', { isDefault: true, account: null, usedBy: 'This PC' }))).toBe('used by This PC')
   })
 
   it('picks the default folder first, then the first free one, then Other folder', () => {
@@ -110,8 +115,24 @@ describe('manager add form', () => {
     expect(f.portProblem(undefined)).toBe(false)
   })
 
-  it('says when no signed-in account was found', () =>
-    expect(f.NO_ACCOUNT.startsWith('No signed-in Claude account was found on this computer. ')).toBe(true))
+  it('hints when no folder has an account, the signed-out default still listed', () => {
+    const signedOut = folder('/h/.claude', { isDefault: true, account: null })
+    expect(f.noAccountHint([signedOut])).toBe('No signed-in Claude account was found on this computer.')
+    expect(f.noAccountHint([])).toBe('No signed-in Claude account was found on this computer.')
+    expect(f.noAccountHint([signedOut, folder('/h/.claude-w')])).toBe('')
+  })
+
+  it('offers a signed-out default folder as the Local server', () => {
+    const signedOut = folder('/h/.claude', { isDefault: true, account: null })
+    expect(f.firstChoice([signedOut, folder('/h/.claude-w')], null)).toBe('/h/.claude')
+    expect(f.addChoice(signedOut, 4318, '')).toEqual({ kind: 'local', port: 4318 })
+  })
+
+  it('words what is missing or refused', () => {
+    expect(f.CHOOSE_FOLDER).toBe('Choose a Claude account folder, or Browse for one.')
+    expect(f.usedByError('Work')).toBe('That Claude account folder is already used by Work.')
+    expect(f.WSL_FULL).toBe('Only one server can run on this computer in WSL.')
+  })
 })
 
 describe('manager rows', () => {

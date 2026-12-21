@@ -1297,7 +1297,8 @@ function registerIpc(): void {
   ipcMain.handle('pages:servers', (e) =>
     fromManager(e) ? managerView(list, folderRules(), (dir) => profileDataDir(dir, hereWhere())) : { servers: [], selected: null }
   )
-  // The add form's folders: every signed-in account folder with who uses it. Emails go to the manager's page only.
+  // The add form's folders: the default one, signed in or not, then every signed-in one, with who uses each.
+  // Emails go to the manager's page only.
   ipcMain.handle('pages:accounts', (e) => {
     if (!fromManager(e)) return null
     return {

@@ -76,7 +76,19 @@ describe('listAccountFolders', () => {
     const list = listAccountFolders({ home, defaultClaudeDir: def })
     expect(list.map((f) => f.display)).toEqual(['~/.claude', '~/.claude-work'])
     expect(list.map((f) => f.isDefault)).toEqual([true, false])
-    expect(list[1]?.account.email).toBe('w@example.test')
+    expect(list[1]?.account?.email).toBe('w@example.test')
+  })
+
+  it('always lists the default folder first, signed in or not; another folder only with a login', () => {
+    folder('.claude-empty')
+    folder('.claude-a', 'a@example.test')
+    const def = join(home, '.claude') // not even made yet: the default server can still start and sign in later
+    const list = listAccountFolders({ home, defaultClaudeDir: def })
+    expect(list.map((f) => [f.display, f.isDefault, f.account])).toEqual([
+      ['~/.claude', true, null],
+      ['~/.claude-a', false, { email: 'a@example.test', org: null }]
+    ])
+    expect(list[0]?.shares).toEqual([])
   })
 
   it('offers the shell CLAUDE_CONFIG_DIR folder and ~/.claude as the other one', () => {
@@ -84,8 +96,8 @@ describe('listAccountFolders', () => {
     folder('.claude', 'd@example.test')
     const list = listAccountFolders({ home, defaultClaudeDir: custom, envHasConfigDir: true })
     expect(list.map((f) => [f.display, f.isDefault])).toEqual([
-      ['~/.claude', false],
-      ['~/custom', true]
+      ['~/custom', true],
+      ['~/.claude', false]
     ])
   })
 
@@ -165,6 +177,8 @@ describe('the manager calls', () => {
     expect(accountChoice(work, o, list(work).servers)).toMatchObject({ dir: work, usedBy: 'Work', account: { email: 'w@example.test' } })
     expect(accountChoice(folder('plain'), o, [])).toBeNull()
     expect(accountChoice('relative/dir', o, [])).toBeNull()
+    // The default folder is offered signed out too: it is the Local server, which needs no login to start.
+    expect(accountChoice(def, o, [])).toMatchObject({ dir: def, isDefault: true, account: null, usedBy: null })
     expect(NO_LOGIN).toMatch(/^No Claude login in this folder\./)
   })
 
@@ -227,5 +241,15 @@ describe('profileRequest', () => {
     )
     expect(profileRequest({ kind: 'profile', port: 4400, claudeDir: folder('plain') }, o, [])).toEqual({ error: NO_LOGIN })
     expect(profileRequest(null, o, [])).toHaveProperty('error')
+  })
+
+  it('needs no login for the default folder, only for a profile', () => {
+    const def = join(home, '.claude') // signed out and not made yet
+    const o = { home, defaultClaudeDir: def }
+    expect(profileRequest({ kind: 'profile', port: 4318, claudeDir: def, label: 'Home' }, o, [])).toEqual({
+      choice: { kind: 'profile', port: 4318, claudeDir: def },
+      label: 'Home'
+    })
+    expect(profileRequest({ kind: 'profile', port: 4400, claudeDir: folder('.claude-out') }, o, [])).toEqual({ error: NO_LOGIN })
   })
 })
