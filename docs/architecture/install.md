@@ -217,20 +217,19 @@ means signing in inside the container; the host's login does not travel.
 - `CLAUDE_CONFIG_DIR` moves both the directory's contents and `.claude.json` under one path, and keys the macOS
   Keychain entry to it.
 
-**What ZumiBot requires of that path.** ZumiBot honours `CLAUDE_CONFIG_DIR` for the user `settings.json`,
-skills, `.claude.json`, `agent-memory/` and the auto-memory switch (`core/extensions/extensionsService.ts:165`,
-`core/extensions/settingsFile.ts:200`, `core/memory/memoryStore.ts#memoryRoot`, `app.ts`'s `claudeDir`), but it joins two
-paths from `HOME` regardless: the agents folder (`config.ts` → `$HOME/.claude/agents`, overridable with
-`ZUMIBOT_AGENTS_DIR`) and the CLI's session logs it reads for the cost baseline (`projectsDir` in `wiring/usage.ts` →
-`$HOME/.claude/projects`). So the container must set
+**What ZumiBot requires of that path.** Every path into the user's Claude folder follows `CLAUDE_CONFIG_DIR`, else
+`$HOME/.claude`: the user `settings.json`, skills, `.claude.json`, `agent-memory/`, the auto-memory switch, the agents
+folder (`config.ts`, overridable with `ZUMIBOT_AGENTS_DIR`), the CLI's session logs for the cost baseline
+(`projects/`, `wiring/usage.ts`), and the credential file and settings files the isolation sandbox reads
+(`wiring/isolation.ts`, `core/isolation/projectWiden.ts`), all from `app.ts`'s `claudeDir`. A server started with another
+folder never reads or writes `~/.claude`. In a container set
 
 ```
 CLAUDE_CONFIG_DIR=$HOME/.claude
 ```
 
-— exactly the home `.claude`, not somewhere else. That value is a no-op for every path ZumiBot joins from `HOME`
-and still pulls `.claude.json` inside the mounted volume, so one volume at `$HOME/.claude` holds the login, the
-settings, the agents, the memories and the session logs. Any other value splits ZumiBot's view from the CLI's.
+— the home `.claude`, which is still right: it pulls `.claude.json` inside the mounted volume, so one volume at
+`$HOME/.claude` holds the login, the settings, the agents, the memories and the session logs.
 
 **Signing in, with no browser in the container.** Run the CLI interactively as the server user and use the printed
 login URL on any device, then paste the code back:
@@ -490,10 +489,9 @@ cannot. The release's CLI is the Dockerfile's pin: the release build passes no `
 
 Two details that matter:
 
-- `CLAUDE_CONFIG_DIR=/home/zumibot/.claude`, **exactly** the home's `.claude`. ZumiBot joins the agents folder
-  and the CLI's session logs from `HOME` whatever that variable says, so any other value would split its view from
-  the CLI's; this value is a no-op for those paths and still pulls `~/.claude.json` inside the mounted volume. One
-  volume then holds the login, the settings, the agents and the memories.
+- `CLAUDE_CONFIG_DIR=/home/zumibot/.claude`, the home's `.claude`. ZumiBot and the CLI both follow it, and it still
+  pulls `~/.claude.json` inside the mounted volume. One volume then holds the login, the settings, the agents and
+  the memories.
 - `/data`, `/vault` and `/home/zumibot/.claude` are created **in the image, owned by 10001**. A named volume
   mounted over a path the image never created comes out owned by root, and nothing would be writable.
 

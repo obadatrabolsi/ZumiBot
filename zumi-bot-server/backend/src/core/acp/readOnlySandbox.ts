@@ -120,7 +120,8 @@ function stateFolders(r: SandboxRun, home: string, fs: SandboxFs): string[] {
     ),
     ...MOVED.map((n) => r.env[n]).filter((p): p is string => p !== undefined && isAbsolute(p))
   ]
-  if (own.includes('claude')) found.push(join(home, '.claude.json'))
+  // A moved folder is already in `found` and holds its own .claude.json.
+  if (own.includes('claude') && !isAbsolute(r.env['CLAUDE_CONFIG_DIR'] ?? '')) found.push(join(home, '.claude.json'))
   if (found.length === 0)
     return [
       ...fs

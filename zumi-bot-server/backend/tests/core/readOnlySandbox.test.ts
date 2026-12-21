@@ -56,6 +56,14 @@ describe.skipIf(!posix)('sandboxRules', () => {
       '.local/share/opencode'
     ])
   })
+  it('holds the moved Claude folder, and not the home .claude.json, when CLAUDE_CONFIG_DIR is absolute', () => {
+    const args = ['-y', '@zed-industries/claude-code-acp']
+    const moved = writable(sandboxRules(run({ bin: '/usr/bin/npx', args, env: { CLAUDE_CONFIG_DIR: '/acct/work' } }), place, [], fs))
+    expect(moved).toContain('/acct/work')
+    expect(moved).not.toContain('.claude.json')
+    const usual = writable(sandboxRules(run({ bin: '/usr/bin/npx', args }), place, [], fs))
+    expect(usual).toContain('.claude.json')
+  })
   it('opens the dot folders to an agent it cannot place, but for keys, start-up entries and ZumiBot', () => {
     const rules = sandboxRules(run({ bin: '/x/mystery' }), place, [], fs)
     for (const p of ['.gemini/a', '.config/x/a', '.local/share/x/a']) expect(ruleAt(rules, `${HOME}/${p}`)).toBe('write')

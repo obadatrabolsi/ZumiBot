@@ -45,13 +45,14 @@ export interface IsolationNeeds {
  * Agent isolation (docs/architecture/governance.md): each agent's level, the sandbox and container checks, and Level 3's
  * containers. Pushes no cleanup: endContainers runs in the server's stop sequence, after the runs have stopped.
  */
-export async function wireIsolation(ctx: Pick<WiringContext, 'config' | 'dataDir' | 'home' | 'keyDir' | 'out'>, needs: IsolationNeeds) {
+export async function wireIsolation(ctx: Pick<WiringContext, 'config' | 'dataDir' | 'home' | 'claudeDir' | 'keyDir' | 'out'>, needs: IsolationNeeds) {
   const { config, dataDir, home, keyDir, out } = ctx
   const { runEnv, claude, chats, auditDir } = needs
   // Agent isolation: each agent's level, in the audit folder (guarded like the log). Read once here; only isolation:set writes it.
   const isolation = new IsolationService({
     file: join(auditDir, 'isolation.json'),
     home,
+    claudeDir: ctx.claudeDir,
     dataDir,
     keyDir,
     pathEnv: async () => {
@@ -90,11 +91,11 @@ export async function wireIsolation(ctx: Pick<WiringContext, 'config' | 'dataDir
       home,
       dataDir: resolve(dataDir),
       keyDir,
-      claudeHome: join(home, '.claude')
+      claudeHome: ctx.claudeDir
     },
     credential: serverCredential(
       () => process.env,
-      join(home, '.claude', '.credentials.json'),
+      join(ctx.claudeDir, '.credentials.json'),
       (p) => readFileText(p, 'utf8')
     )
   }

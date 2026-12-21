@@ -46,6 +46,8 @@ export const containerRefused = (reason: string): string =>
 export interface IsolationDeps {
   file: string
   home: string
+  /** The user's Claude folder (CLAUDE_CONFIG_DIR); default `<home>/.claude`. */
+  claudeDir?: string
   dataDir: string
   keyDir: string
   /** PATH as the CLI sees it (the user's shell's). */
@@ -216,7 +218,7 @@ export class IsolationService {
     if (place.engine === 'codex') return this.codexFor(iso, place)
     if (this.d.fileHook === null)
       return { level: 'sandbox', refused: sandboxUnavailable("this server's build lacks the sandbox's file guard (sandboxFileHook.mjs).") }
-    const widened = await wideningRefusal(place.cwd, this.d.home)
+    const widened = await wideningRefusal(place.cwd, this.d.home, this.d.claudeDir)
     if (widened !== null) return { level: 'sandbox', refused: widened }
     const toolchain = toolchainReads(await this.d.pathEnv(), this.d.home)
     const settings = sandboxSettings(

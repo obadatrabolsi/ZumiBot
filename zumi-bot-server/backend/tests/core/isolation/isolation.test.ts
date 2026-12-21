@@ -253,6 +253,21 @@ describe('project settings that widen', () => {
       '/etc/claude-code/managed-settings.json'
     ])
   })
+  it('reads the user settings from the Claude folder it is given', () => {
+    const home = join(os.tmpdir(), 'u')
+    const claude = join(home, '.claude-work')
+    const files = settingsFilesOf(join(home, 'a'), home, claude)
+    expect(files).toContain(join(claude, 'settings.json'))
+    expect(files).toContain(join(claude, 'settings.local.json'))
+    expect(files).not.toContain(join(home, '.claude', 'settings.json'))
+  })
+  it('refuses a run whose settings widen in the Claude folder it is given', async () => {
+    const claude = join(dir, 'acct')
+    await fs.mkdir(claude, { recursive: true })
+    await fs.writeFile(join(claude, 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: ['/y'] } }))
+    const cwd = join(dir, 'proj')
+    expect(await wideningRefusal(cwd, join(dir, 'home'), claude)).toContain(join(claude, 'settings.json'))
+  })
   it('refuses a run whose folder settings widen, naming the file and keys', async () => {
     const cwd = join(dir, 'proj')
     await fs.mkdir(join(cwd, '.claude'), { recursive: true })

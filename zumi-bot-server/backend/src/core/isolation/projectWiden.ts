@@ -28,7 +28,7 @@ export function wideningKeys(settings: unknown): string[] {
 }
 
 /** The settings files the CLI reads for a run in `cwd`: the folder's and each parent's `.claude`, and the user's. */
-export function settingsFilesOf(cwd: string, home: string): string[] {
+export function settingsFilesOf(cwd: string, home: string, claudeDir = join(home, '.claude')): string[] {
   const files: string[] = []
   let dir = resolve(cwd)
   for (;;) {
@@ -38,13 +38,13 @@ export function settingsFilesOf(cwd: string, home: string): string[] {
     if (up === dir) break
     dir = up
   }
-  files.push(join(home, '.claude', 'settings.json'), join(home, '.claude', 'settings.local.json'), '/etc/claude-code/managed-settings.json')
+  files.push(join(claudeDir, 'settings.json'), join(claudeDir, 'settings.local.json'), '/etc/claude-code/managed-settings.json')
   return files
 }
 
 /** The refusal line when any settings file the run would read widens the sandbox, else null. Unreadable JSON widens nothing. */
-export async function wideningRefusal(cwd: string, home: string): Promise<string | null> {
-  for (const file of settingsFilesOf(cwd, home)) {
+export async function wideningRefusal(cwd: string, home: string, claudeDir?: string): Promise<string | null> {
+  for (const file of settingsFilesOf(cwd, home, claudeDir)) {
     const text = await fs.readFile(file, 'utf8').catch(() => null)
     if (text === null) continue
     let parsed: unknown

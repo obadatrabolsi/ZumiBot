@@ -25,10 +25,10 @@ export interface UsageNeeds {
 }
 
 /** Usage and cost (docs/architecture/usage.md), with dispatched subagents and Mission Control's turn costs, which share its feed. */
-export function wireUsage(ctx: Pick<WiringContext, 'dataDir' | 'home' | 'broadcast' | 'now'>, needs: UsageNeeds) {
-  const { dataDir, home } = ctx
+export function wireUsage(ctx: Pick<WiringContext, 'dataDir' | 'claudeDir' | 'broadcast' | 'now'>, needs: UsageNeeds) {
+  const { dataDir, claudeDir } = ctx
   const { chats } = needs
-  const projectsDir = join(home, '.claude', 'projects')
+  const projectsDir = join(claudeDir, 'projects')
   const costBaseline = createCostBaseline(projectsDir)
   const usageStore = new UsageStore(join(dataDir, 'usage-records.jsonl'))
   const usage = new UsageService({

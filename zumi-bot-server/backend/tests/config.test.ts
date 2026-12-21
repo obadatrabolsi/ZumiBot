@@ -8,6 +8,17 @@ const SECRET = 'S3cretValue-that-is-long-enough-0123456789'
 const local = { ZUMIBOT_MODE: 'local', ZUMIBOT_LOCAL_SECRET: SECRET, HOME: '/home/u' }
 
 describe('loadConfig', () => {
+  it('puts the agents folder in CLAUDE_CONFIG_DIR when it is set', () => {
+    const cfg = join(tmpdir(), 'acct-work')
+    const c = loadConfig({ ...vps, CLAUDE_CONFIG_DIR: cfg }, () => {})
+    expect(c.agentsDir).toBe(join(cfg, 'agents'))
+  })
+
+  it('lets ZUMIBOT_AGENTS_DIR win over CLAUDE_CONFIG_DIR', () => {
+    const c = loadConfig({ ...vps, CLAUDE_CONFIG_DIR: join(tmpdir(), 'acct'), ZUMIBOT_AGENTS_DIR: join(tmpdir(), 'ag') }, () => {})
+    expect(c.agentsDir).toBe(join(tmpdir(), 'ag'))
+  })
+
   it('vps without ZUMIBOT_ORIGIN throws naming ZUMIBOT_ORIGIN', () => {
     expect(() => loadConfig({ HOME: '/home/u' })).toThrow(/ZUMIBOT_ORIGIN/)
   })

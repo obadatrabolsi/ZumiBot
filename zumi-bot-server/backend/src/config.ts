@@ -165,7 +165,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, log: (line: string) => void =
     dataDir,
     vaultKeyFile: resolveVaultKeyFile(env, home, dataDir),
     sideHosts: hostList(env, 'ZUMIBOT_SIDE_HOSTS'),
-    agentsDir: val(env, 'ZUMIBOT_AGENTS_DIR') ?? join(home, '.claude', 'agents'),
+    agentsDir: val(env, 'ZUMIBOT_AGENTS_DIR') ?? join(val(env, 'CLAUDE_CONFIG_DIR') ?? join(home, '.claude'), 'agents'),
     webDir: val(env, 'ZUMIBOT_WEB_DIR') ?? join(dirname(fileURLToPath(import.meta.url)), 'web'),
     origin,
     localSecret,
