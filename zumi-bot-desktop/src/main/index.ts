@@ -16,7 +16,7 @@ import {
   WebContentsView,
   webContents
 } from 'electron'
-import { existsSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { cleanAgentList, cleanHotkey, type IslandOpenTarget, type IslandSettings } from '@zumibot/shared/island'
@@ -54,8 +54,10 @@ import { createMissionHost, parseChatId, type MissionHost } from './mission'
 import { agentsFor, loadIslandPrefs, renameAgentIn, saveIslandPrefs, withAgents } from './islandPrefs'
 import { createLiveListening, type LiveListening } from './liveListening'
 import { LaunchAborted } from './localHost'
-import { createLocalHosts, LocalRefusal, missingFolderError, PROFILE_IN_WSL } from './localHosts'
-import { launchEnv, updatesDirOf } from './localProfile'
+import { createLocalHosts, LocalRefusal, missingFolderError, PROFILE_IN_WSL, readableFolder } from './localHosts'
+import { launchEnv, profileDataDir, updatesDirOf } from './localProfile'
+import { buildsToDelete, consentedBy, holdAlso, holdFor, toRestart, type UpdateHold } from './hereGuard'
+import { createHerePolls } from './herePolls'
 import { createPopoutHost, setPopoutTitleBar, type PopoutHost, type PopoutWindow } from './popouts'
 import { portInUse, startLocalServer, type LocalServer } from './localServer'
 import { saveBeforeRestart, saveEachDirty } from './closeFlow'
@@ -182,10 +184,10 @@ const agentCursors = createAgentCursors({
 })
 let desktopUpdater: ReturnType<typeof createDesktopUpdater> | null = null // the app's own update, made once the app is ready
 let desktopInstalling = false // an update was asked for and has not ended
-let updateConsented = 0 // running replies the user already agreed to stop: asked by the Local page, or here for any other
+let updateConsented = 0 // running replies the user already agreed to stop: asked by a page on this computer, or here for any other
 let updateAsker: ViewRec | null = null // the view that asked for the update that runs now
-// From the moment an update wants the Local server stopped until it is over: nothing may start that server or a sync.
-let updateHold: { startLocal: boolean } | null = null
+// From the moment an update wants the servers on this computer stopped until it is over: nothing may start one or a sync.
+let updateHold: UpdateHold | null = null
 let displayMedia: ReturnType<typeof createDisplayMedia<Electron.WebContents, Electron.WebFrameMain>> | null = null // made once the app is ready
 let voiceHotkey: VoiceHotkey | null = null // the desk shortcut that starts and stops a voice conversation on the island
 let live: LiveListening | null = null // the wake word's orchestration, made with the island
@@ -339,7 +341,7 @@ const pageHref = (name: ShellPage): string => pathToFileURL(pageFile(name)).href
 const recById = (id: string): ViewRec | null => views.find((r) => r.entry.id === id) ?? null
 const homeRec = (): ViewRec | null => views[0] ?? null
 const selectedRec = (): ViewRec | null => (list.selected === null ? null : recById(list.selected))
-/** The server on the default Claude folder: Sync, the quit guard and the update hold still follow only it. */
+/** The server on the default Claude folder: Sync follows only it. */
 const defaultRec = (): ViewRec | null => views.find((r) => r.entry.kind === 'local') ?? null
 /** Every server on this computer, list order. */
 const hereRecs = (): ViewRec[] => views.filter((r) => runsHere(r.entry))
@@ -427,17 +429,13 @@ const islandSettings = (origin: string): IslandSettings => {
 // --- local server -------------------------------------------------------------------------------------------------
 // One server process per entry on this computer (`local` or `profile`), by entry id; each has its own cookie and counts.
 
-/** A running server's last polled counts; its timer is its own. */
-interface HerePoll {
-  server: LocalServer
-  timer: ReturnType<typeof setInterval>
-  busy: number
-  processes: number
-}
-
 const hosts = createLocalHosts(launchLocal)
-const polls = new Map<string, HerePoll>()
-const NO_COUNTS = { busy: 0, processes: 0 }
+const polls = createHerePolls<LocalServer>({
+  current: (id) => hosts.current(id),
+  pollMs: BUSY_POLL_MS,
+  refreshMs: BUSY_REFRESH_MS,
+  watchAwake: (q) => (q ? awake.watch(q) : awake.stop())
+})
 
 /** The default server, while it runs. */
 function defaultServer(): LocalServer | null {
@@ -445,85 +443,20 @@ function defaultServer(): LocalServer | null {
   return d ? hosts.current(d.entry.id) : null
 }
 
-/** One server's last counts; none unless that server is the one running now. */
-function countsOf(id: string): { busy: number; processes: number } {
-  const p = polls.get(id)
-  return p && hosts.current(id) === p.server ? { busy: p.busy, processes: p.processes } : NO_COUNTS
-}
-
-const defaultCounts = (): { busy: number; processes: number } => {
-  const d = defaultRec()
-  return d ? countsOf(d.entry.id) : NO_COUNTS
-}
-
-/** Every server on this computer, summed. */
-function totals(): { busy: number; processes: number } {
-  return [...polls.keys()].map(countsOf).reduce((a, c) => ({ busy: a.busy + c.busy, processes: a.processes + c.processes }), NO_COUNTS)
-}
-
-// Any server that wants the machine awake holds it; an older server's rejection reads as no.
-const anyAwake = (): Promise<number> =>
-  Promise.all([...polls.values()].map((p) => p.server.awake().catch(() => 0))).then((ns) => (ns.includes(1) ? 1 : 0))
-
-function startPolling(id: string, server: LocalServer): void {
-  stopPolling(id)
-  const p: HerePoll = {
-    server,
-    busy: 0,
-    processes: 0,
-    timer: setInterval(() => {
-      void server.busy().then(
-        (n) => (p.busy = n),
-        () => (p.busy = 0)
-      )
-      void server.processes().then(
-        (n) => (p.processes = n),
-        () => (p.processes = 0)
-      )
-    }, BUSY_POLL_MS)
-  }
-  p.timer.unref()
-  polls.set(id, p)
-  awake.watch(anyAwake) // again now, so a server that just started counts at once
-}
-
-function stopPolling(id: string): void {
-  const p = polls.get(id)
-  if (!p) return
-  clearInterval(p.timer)
-  polls.delete(id)
-  if (polls.size === 0) awake.stop()
-  else awake.watch(anyAwake) // the server that left no longer holds the machine awake
-}
-
-// A fresh count for the close flow (short timeout; on no answer the cached count stands).
-function refreshCounts(id: string): Promise<void> | undefined {
-  const s = hosts.current(id)
-  const p = polls.get(id)
-  if (!s || p?.server !== s) return undefined
-  const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('busy timeout')), BUSY_REFRESH_MS).unref())
-  const procs = Promise.race([s.processes(), timeout]).then(
-    (n) => void (p.processes = n),
-    () => {}
-  )
-  return Promise.race([s.busy(), timeout])
-    .then((n) => void (p.busy = n))
-    .finally(() => procs)
-}
-
-function refreshBusy(): Promise<void> | undefined {
-  const d = defaultRec()
-  return d ? refreshCounts(d.entry.id) : undefined
-}
-
-/** The default server's running replies now; null when it did not answer in time. */
-async function freshBusy(): Promise<number | null> {
+/** One server's running replies now; null when it did not answer in time. */
+async function freshBusyOf(id: string): Promise<number | null> {
   try {
-    await refreshBusy()
-    return defaultCounts().busy
+    await polls.refresh(id)
+    return polls.countsOf(id).busy
   } catch {
     return null
   }
+}
+
+/** Every server's running replies now; one that did not answer in time keeps its last count. */
+async function freshTotalBusy(): Promise<number> {
+  await polls.refreshAll()
+  return polls.totals().busy
 }
 
 // Only that server's own name: another server on this computer keeps its cookie (cookies ignore the port).
@@ -537,11 +470,10 @@ async function stopHere(id: string): Promise<void> {
   if (r && isHome(r)) setIslandOrigin(null) // its page is about to lose the server
   if (r) mission?.closeOrigin(r.handle.origin)
   const s = hosts.current(id)
-  stopPolling(id)
+  polls.stop(id)
   await hosts.stop(id)
   // A launch this stop cancelled may have set up its polling and cookie before it saw the stop.
-  const late = polls.get(id)
-  if (late && late.server !== hosts.current(id)) stopPolling(id)
+  polls.dropStale(id)
   const origin = s?.origin ?? (r && runsHere(r.entry) ? r.handle.origin : null)
   if (origin) dropCookie(origin, Number(new URL(origin).port))
 }
@@ -568,8 +500,8 @@ async function launchLocal(id: string): Promise<LocalServer> {
   if (!entry || !runsHere(entry)) throw new Error('Unknown server.')
   if (entry.kind === 'profile') {
     if (inWsl) throw new LocalRefusal(PROFILE_IN_WSL)
-    // Never created here: the CLI would make an empty folder and run signed out.
-    if (!existsSync(entry.claudeDir)) throw new LocalRefusal(missingFolderError(entry.label, entry.claudeDir))
+    // Gone, a file or unreadable: never created here, the CLI would make an empty folder and run signed out.
+    if (!readableFolder(entry.claudeDir)) throw new LocalRefusal(missingFolderError(entry.label, entry.claudeDir))
   }
   const where = hereWhere()
   let env: NodeJS.ProcessEnv
@@ -595,7 +527,7 @@ async function launchLocal(id: string): Promise<LocalServer> {
         if (!s || hosts.current(id) !== s) return
         const gone = s
         hosts.forget(id, gone)
-        stopPolling(id)
+        polls.stop(id)
         if (code === LOCAL_RESTART_EXIT) {
           // An update put a new build in place and asked for this: start again on it. The view stays on the same origin
           // (the port is fixed), and its updating overlay reloads once the new version answers.
@@ -632,7 +564,7 @@ async function launchLocal(id: string): Promise<LocalServer> {
     httpOnly: true,
     sameSite: 'strict'
   })
-  startPolling(id, started)
+  polls.start(id, started)
   return started
 }
 
@@ -1010,8 +942,8 @@ function showViewError(r: ViewRec, error: ViewError): void {
 
 async function connectView(r: ViewRec, reportFailure = false): Promise<void> {
   if (exiting || r.removing) return
-  if (updateHold && r.entry.kind === 'local') {
-    updateHold.startLocal = true // an app update needs it stopped: it connects if that ends without a restart
+  if (updateHold && runsHere(r.entry)) {
+    updateHold = holdAlso(updateHold, r.entry.id) // an app update needs it stopped: it connects if that ends without a restart
     return
   }
   connecting++
@@ -1074,57 +1006,88 @@ function closeManager(): void {
   focusContent()
 }
 
-// Set by a failed removeLocal run, for the manager's row; the flow itself only reports through onError.
-let removeLocalFailed: string | null = null
+let removingHere = false // one removal at a time, as one manager row asks at a time
 
-/** Removing the Local server: today's guard (unsaved edits, running replies, processes), then it stops and leaves. */
-const removeLocal = createRemoveLocal({
-  isDirty: () => defaultRec()?.dirty ?? false,
-  askUnsaved: () => (shell && !shell.win.isDestroyed() ? askUnsavedChanges(shell.win) : Promise.resolve('cancel' as const)),
-  saveBeforeClose: async () => {
-    const r = defaultRec()
-    if (!r) return false
-    const ok = await askSaveBeforeClose(r)
-    if (!ok) selectView(r) // its editor shows why the save failed
-    return ok
-  },
-  isLocal: () => true, // stops a launch still in flight too
-  busy: () => defaultServer()?.busy() ?? Promise.resolve(0),
-  processes: () => defaultServer()?.processes() ?? Promise.resolve(0),
-  askRunning: async (n, processes) => {
-    const opts = {
-      type: 'warning' as const,
-      message: removeMessage(n, processes),
-      buttons: ['Cancel', removeButton(n)],
-      defaultId: 0,
-      cancelId: 0
-    }
-    const { response } =
-      shell && !shell.win.isDestroyed() ? await dialog.showMessageBox(shell.win, opts) : await dialog.showMessageBox(opts)
-    return response === 1
-  },
-  stopLocal: async () => {
-    const r = defaultRec()
-    if (r) {
-      r.removing = true
-      clearRetry(r)
-    }
-    await stopDefault()
-  },
-  onStopped: () => {
-    const r = defaultRec()
-    if (r) dropServer(r.entry.id)
-  },
-  onError: (err) => {
-    console.error('removing the local server failed:', err)
-    removeLocalFailed = 'Could not stop the local server.'
-    const r = defaultRec()
-    if (r?.removing) {
-      r.removing = false // it stays in the list, so it must come back
-      void connectView(r)
-    }
+/**
+ * Removing a server on this computer: the Local guard for that server only (its unsaved edits, its running replies and
+ * processes), then it stops and leaves. A profile's data folder and vault key stay; its builds folder (a cache) goes.
+ * Resolves to the error for the manager's row, or `removed` false when the user cancelled at a question; `kept` is
+ * where a removed profile's chats stay.
+ */
+async function removeHere(id: string): Promise<{ removed: boolean; error?: string; kept?: string }> {
+  if (removingHere) return { removed: false }
+  const rec = (): ViewRec | null => {
+    const r = recById(id)
+    return r && runsHere(r.entry) ? r : null
   }
-})
+  const entry = rec()?.entry
+  if (!entry || !runsHere(entry)) return { removed: false }
+  // Named in the question, so the user knows its chats are not deleted.
+  const kept = entry.kind === 'profile' ? profileDataDir(entry.claudeDir, hereWhere()) : null
+  let removed = false
+  let error: string | undefined
+  removingHere = true
+  try {
+    await createRemoveLocal({
+      isDirty: () => rec()?.dirty ?? false,
+      askUnsaved: () => (shell && !shell.win.isDestroyed() ? askUnsavedChanges(shell.win) : Promise.resolve('cancel' as const)),
+      saveBeforeClose: async () => {
+        const r = rec()
+        if (!r) return false
+        const ok = await askSaveBeforeClose(r)
+        if (!ok) selectView(r) // its editor shows why the save failed
+        return ok
+      },
+      isLocal: () => true, // stops a launch still in flight too
+      busy: () => hosts.current(id)?.busy() ?? Promise.resolve(0),
+      processes: () => hosts.current(id)?.processes() ?? Promise.resolve(0),
+      askRunning: async (n, processes) => {
+        const opts = {
+          type: 'warning' as const,
+          message: removeMessage(n, processes),
+          detail: kept ? `Its chats stay in ${kept}.` : undefined,
+          buttons: ['Cancel', removeButton(n)],
+          defaultId: 0,
+          cancelId: 0
+        }
+        const { response } =
+          shell && !shell.win.isDestroyed() ? await dialog.showMessageBox(shell.win, opts) : await dialog.showMessageBox(opts)
+        return response === 1
+      },
+      stopLocal: async () => {
+        const r = rec()
+        if (r) {
+          r.removing = true
+          clearRetry(r)
+        }
+        await stopHere(id)
+      },
+      onStopped: () => {
+        if (!rec()) return
+        dropServer(id)
+        removed = true
+      },
+      onError: (err) => {
+        console.error('removing a server on this computer failed:', err)
+        error = 'Could not stop the local server.'
+        const r = rec()
+        if (r?.removing) {
+          r.removing = false // it stays in the list, so it must come back
+          void connectView(r)
+        }
+      }
+    })()
+  } finally {
+    removingHere = false
+  }
+  if (removed) {
+    const builds = buildsToDelete(entry, updatesDirOf(entry, hereWhere()))
+    // Best effort: a cache, and a leftover folder harms nothing.
+    if (builds)
+      void rm(builds, { recursive: true, force: true }).catch((err) => console.error('deleting a profile builds folder failed:', err))
+  }
+  return { removed, error, kept: removed && kept ? kept : undefined }
+}
 
 // --- close and quit ------------------------------------------------------------------------------------------------
 
@@ -1165,24 +1128,24 @@ async function askUpdate(message: string, button: string, detail?: string): Prom
   return response === 1
 }
 
-/** A page that is not the Local server's cannot open the question again at once. */
+/** A page that is not on this computer cannot open the question again at once. */
 function noteDeclined(): void {
-  if (updateAsker && updateAsker.entry.kind !== 'local') updateAsker.updateDeclinedAt = Date.now()
+  if (updateAsker && !runsHere(updateAsker.entry)) updateAsker.updateDeclinedAt = Date.now()
 }
 
 /**
- * The version the user agreed to install, null when none was on offer. The Local page asks for itself; for any other page
- * the shell asks here. install() takes only this version: a page can have a check run while the rest waits.
+ * The version the user agreed to install, null when none was on offer. A page on this computer asks for itself, about its
+ * own server's replies; for any other page the shell asks here, about every server's. install() takes only this version:
+ * a page can have a check run while the rest waits.
  */
 async function consentToUpdate(r: ViewRec, updater: NonNullable<typeof desktopUpdater>): Promise<string | null> {
-  const busy = await freshBusy()
-  const status = updater.status()
-  if (r.entry.kind === 'local') {
-    updateConsented = busy ?? 0
-    return status.latest
+  if (runsHere(r.entry)) {
+    // Its page named its own replies only: another server's still ask in stopForUpdate before they stop.
+    updateConsented = consentedBy('page', await freshBusyOf(r.entry.id), 0)
+    return updater.status().latest
   }
-  updateConsented = busy ?? defaultCounts().busy
-  const q = installQuestion(status, updateConsented)
+  updateConsented = consentedBy('shell', null, await freshTotalBusy())
+  const q = installQuestion(updater.status(), updateConsented)
   if (!q) return null // install() refuses it with the reason
   showMain()
   if (!(await askUpdate(q.message, q.button, q.detail))) {
@@ -1192,13 +1155,12 @@ async function consentToUpdate(r: ViewRec, updater: NonNullable<typeof desktopUp
   return q.version
 }
 
-/** Before the installer runs: unsaved edits are saved and the Local server stops. Rejects when the user keeps either. */
+/** Before the installer runs: unsaved edits are saved and every server on this computer stops. Rejects when the user keeps either. */
 async function stopForUpdate(): Promise<void> {
   if (syncDesktop?.isOpen()) throw new Error(SYNC_RUNNING.error)
   // A launch still in flight is stopped too, so it counts as running.
-  const d = defaultRec()
-  updateHold = { startLocal: d !== null && hosts.active().includes(d.entry.id) }
-  const busy = (await freshBusy()) ?? defaultCounts().busy
+  updateHold = holdFor(hosts.active())
+  const busy = await freshTotalBusy()
   if (mustAskToStop({ busy, consented: updateConsented })) {
     showMain() // the download took a while: the window may be in the tray by now
     if (!(await askUpdate(updateMessage(busy), 'Stop & Update'))) {
@@ -1206,25 +1168,28 @@ async function stopForUpdate(): Promise<void> {
       throw new Error('The user kept the running replies')
     }
   }
-  // Edited while it downloaded. Last, since a Local editor has no server to save to after this.
+  // Edited while it downloaded. Last, since an editor on this computer has no server to save to after this.
   if (!(await saveDirtyViews())) throw new Error(UNSAVED)
-  await stopDefault()
+  await stopAllHere()
 }
 
-/** The update did not happen: the Local server comes back when it ran, and its view loads again. */
+/** The update did not happen: each server on this computer that ran comes back, and its view loads again. */
 async function startAfterUpdate(): Promise<void> {
   const hold = updateHold
   updateHold = null
-  const r = defaultRec()
-  // Still there when the stop was refused before it began: then there is nothing to bring back.
-  if (hold?.startLocal && !defaultServer() && r)
-    await connectView(r) // shows its own error page, never throws
-  else showPendingSync()
+  // Still running when the stop was refused before it began: then there is nothing to bring back.
+  const back = toRestart(
+    hold,
+    hosts.active(),
+    hereRecs().map((r) => r.entry.id)
+  ).flatMap((id) => recById(id) ?? [])
+  if (back.length === 0) showPendingSync()
+  else await Promise.all(back.map((r) => connectView(r))) // each shows its own error page, never throws
 }
 
-/** Edits made while the installer ran, in views whose server can still save them: the Local one is stopped by now. */
+/** Edits made while the installer ran, in views whose server can still save them: those on this computer are stopped by now. */
 function saveLateEdits(): Promise<void> {
-  const late = (): ViewRec[] => views.filter((r) => r.dirty && r.live && r.entry.kind !== 'local')
+  const late = (): ViewRec[] => views.filter((r) => r.dirty && r.live && !runsHere(r.entry))
   return saveBeforeRestart({
     dirty: () => late().length > 0,
     save: () =>
@@ -1352,11 +1317,11 @@ function registerIpc(): void {
       dropServer(s.id)
       return { ok: true }
     }
-    // The Local guard and stop run for the default server only: a profile must never stop that one.
-    if (s.kind === 'profile') return { ok: false, error: 'A profile cannot be removed in this version yet.' }
-    removeLocalFailed = null
-    await removeLocal() // Cancel at a question leaves it in the list, which is no error
-    return removeLocalFailed ? { ok: false, error: removeLocalFailed } : { ok: true }
+    // The guard and the stop are that server's only: removing one never stops another.
+    const done = await removeHere(s.id) // Cancel at a question leaves it in the list, which is no error
+    if (done.error) return { ok: false, error: done.error }
+    // Where its chats stay: adding the same account folder again brings them back.
+    return done.kept ? { ok: true, kept: done.kept } : { ok: true }
   })
   ipcMain.on('pages:closeManager', (e) => {
     if (fromManager(e)) closeManager()
@@ -1390,7 +1355,8 @@ function registerIpc(): void {
   // again; nothing runs on the old port (it never started), so no reply is cut off.
   ipcMain.handle('pages:setPort', (e, raw: unknown) => {
     const r = fromErrorPage(e)
-    if (!r || !runsHere(r.entry) || r.lastError?.kind !== 'port' || hosts.current(r.entry.id)) return NOT_ALLOWED
+    // A launch in flight counts as running: it could come up on the old port.
+    if (!r || !runsHere(r.entry) || r.lastError?.kind !== 'port' || hosts.active().includes(r.entry.id)) return NOT_ALLOWED
     if (syncDesktop?.isOpen()) return SYNC_RUNNING
     const c = parseServerChoice({ kind: 'local', port: raw }, { allowLoopbackHttp: allowLoopbackHttp() })
     if (c?.kind !== 'local') return { ok: false, error: 'Enter a port from 1024 to 65535.' }
@@ -1544,7 +1510,7 @@ function registerIpc(): void {
     if (!r || !desktopUpdater) throw new Error('Not allowed.')
     if (syncDesktop?.isOpen()) throw new Error(SYNC_RUNNING.error)
     if (desktopInstalling) throw new Error(ALREADY_UPDATING) // also keeps it to one dialog at a time
-    if (r.entry.kind !== 'local' && recentlyDeclined(r.updateDeclinedAt, Date.now())) throw new Error(DECLINED)
+    if (!runsHere(r.entry) && recentlyDeclined(r.updateDeclinedAt, Date.now())) throw new Error(DECLINED)
     desktopInstalling = true
     updateAsker = r
     try {
@@ -1772,7 +1738,8 @@ async function start(): Promise<void> {
   nativeTheme.themeSource = loadLastTheme(serverFile()) ?? 'system'
   syncDesktop = createDesktopSync({
     parent: () => shell?.win ?? null,
-    available: () => connecting === 0 && !updateHold,
+    // Sync is the default server's: with none in the list it has nothing to pause or bring back.
+    available: () => connecting === 0 && !updateHold && defaultRec() !== null,
     settingsFile: join(app.getPath('userData'), 'sync.env'),
     developmentConfig: app.isPackaged ? undefined : join(app.getAppPath(), '../zumi-bot-server/deploy/deploy.env'),
     // Sync pauses the Local server only, so only the Local view's edits matter.
@@ -1850,15 +1817,13 @@ async function start(): Promise<void> {
     stateFile: join(app.getPath('userData'), 'window-state.json'),
     railPage: pageFile('rail'),
     desktopDark,
-    getState: () => ({
-      editorDirty: views.some((r) => r.dirty),
-      // Only the default server's replies and processes ask, as before profiles; every server here still stops.
-      runningCount: defaultCounts().busy,
-      processCount: defaultCounts().processes
-    }),
+    getState: () => {
+      const t = polls.totals() // quitting stops every server on this computer, so all of their replies ask
+      return { editorDirty: views.some((r) => r.dirty), runningCount: t.busy, processCount: t.processes }
+    },
     saveBeforeClose: saveDirtyViews,
     stopAll: stopAllHere,
-    refreshState: refreshBusy,
+    refreshState: () => polls.refreshAll(),
     canClose: () => {
       if (!syncDesktop?.isOpen()) return true
       syncDesktop.focus()

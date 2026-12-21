@@ -1,9 +1,27 @@
+import { accessSync, constants, statSync } from 'node:fs'
 import { createLocalHost } from './localHost'
 
 /** The shell would not start this server (no account folder, a profile in WSL): said on its error page as it is. */
 export class LocalRefusal extends Error {}
 
 export const missingFolderError = (label: string, dir: string): string => `The Claude account folder for ${label} is missing: ${dir}`
+
+/**
+ * A profile's account folder must be a folder this user can read: gone, a file or unreadable (an unplugged drive) is
+ * refused. Only looked at, never made: the CLI would make an empty one and run signed out.
+ */
+export function readableFolder(
+  dir: string,
+  fs: { statSync(p: string): { isDirectory(): boolean }; accessSync(p: string, mode: number): void } = { statSync, accessSync }
+): boolean {
+  try {
+    if (!fs.statSync(dir).isDirectory()) return false
+    fs.accessSync(dir, constants.R_OK)
+    return true
+  } catch {
+    return false
+  }
+}
 
 export const PROFILE_IN_WSL = 'Profiles are not available when the local server runs in WSL.'
 

@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { LaunchAborted } from '../src/main/localHost'
-import { createLocalHosts, LocalRefusal, missingFolderError } from '../src/main/localHosts'
+import { createLocalHosts, LocalRefusal, missingFolderError, readableFolder } from '../src/main/localHosts'
 
 const fake = () => {
   const made: string[] = [],
@@ -22,7 +25,12 @@ describe('createLocalHosts', () => {
     expect(await f.hosts.ensure('a')).toBe(a)
     await f.hosts.ensure('b')
     expect(f.made).toEqual(['a', 'b'])
-    expect(f.hosts.running().map((r) => r.id).sort()).toEqual(['a', 'b'])
+    expect(
+      f.hosts
+        .running()
+        .map((r) => r.id)
+        .sort()
+    ).toEqual(['a', 'b'])
   })
 
   it('stops one without touching the other', async () => {
@@ -82,5 +90,27 @@ describe('createLocalHosts', () => {
     const e = new LocalRefusal('no')
     expect(e).toBeInstanceOf(Error)
     expect(e.message).toBe('no')
+  })
+
+  it('accepts an account folder only when it is a folder it can read, and never makes one', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'zb-folder-'))
+    try {
+      const file = join(dir, 'a-file')
+      writeFileSync(file, 'x')
+      const missing = join(dir, 'gone')
+      expect(readableFolder(dir)).toBe(true)
+      expect(readableFolder(file)).toBe(false)
+      expect(readableFolder(missing)).toBe(false)
+      expect(readableFolder(missing)).toBe(false) // asking did not make it
+      const denied = {
+        statSync: () => ({ isDirectory: () => true }),
+        accessSync: () => {
+          throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+        }
+      }
+      expect(readableFolder(dir, denied)).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

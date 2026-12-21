@@ -3,7 +3,7 @@ import { join, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { resolveVaultKeyFile } from '@zumibot/backend/config'
 import { LOCAL_UPDATES_ENV } from '@zumibot/shared/update'
-import { launchEnv, profileKey, profilePaths, STRIPPED, updatesDirOf } from '../src/main/localProfile'
+import { launchEnv, profileDataDir, profileKey, profilePaths, STRIPPED, updatesDirOf } from '../src/main/localProfile'
 
 const home = join(tmpdir(), 'h'),
   userData = join(tmpdir(), 'ud'),
@@ -102,5 +102,13 @@ describe('localProfile', () => {
     )
     expect(Object.keys(e).some((k) => /^zumibot_local_updates$/i.test(k))).toBe(false)
     expect(e['NODE_ENV']).toBeUndefined()
+  })
+
+  it('names a profile data folder from its folder alone, whatever the inherited vault key says', () => {
+    const bad = { ...env, ZUMIBOT_VAULT_KEY_FILE: 'not/absolute' }
+    expect(profileDataDir(W, { env: bad })).toBe(profilePaths({ claudeDir: W, ...o }).dataDir)
+    expect(profileDataDir('C:\\Users\\X\\.Claude-Work', { env, platform: 'win32' })).toBe(
+      profileDataDir('c:\\users\\x\\.claude-work', { env, platform: 'win32' })
+    )
   })
 })

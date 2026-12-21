@@ -47,10 +47,15 @@ export interface ProfilePaths {
   updatesDir: string | null
 }
 
+/** A profile's data folder, beside the default data folder and never inside it. From the folder alone: never throws. */
+export function profileDataDir(claudeDir: string, o: Pick<Where, 'env' | 'platform'>): string {
+  return join(dirname(resolveDataDir(o.env)), 'zumibot-profiles', profileKey(claudeDir, o.platform))
+}
+
 /** Throws when an inherited ZUMIBOT_VAULT_KEY_FILE is not usable (resolveVaultKeyFile names it, never its value): the caller shows that. */
 export function profilePaths(o: Where & { claudeDir: string }): ProfilePaths {
   const key = profileKey(o.claudeDir, o.platform)
-  const dataDir = join(dirname(resolveDataDir(o.env)), 'zumibot-profiles', key) // beside the default data folder, never inside it
+  const dataDir = profileDataDir(o.claudeDir, o)
   const keyDir = dirname(resolveVaultKeyFile(o.env, o.home, resolveDataDir(o.env))) // "vault" stays in its name, as the guard needs
   return {
     key,
