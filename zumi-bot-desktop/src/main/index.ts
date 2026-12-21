@@ -35,16 +35,7 @@ import { cleanupAttachmentDirs, openAttachment } from './attachmentsOpen'
 import { autostartFile, HIDDEN_FLAG, syncAutostart, wantsHidden } from './autostart'
 import { LEGACY_APP_DIR, migrateLegacyShell } from './legacyName'
 import { readPortalPrefersDark } from './desktopTheme'
-import {
-  CANCELLED,
-  DECLINED,
-  installKind,
-  installQuestion,
-  mustAskToStop,
-  onPath,
-  recentlyDeclined,
-  relaunchArgs
-} from './desktopUpdateLogic'
+import { CANCELLED, DECLINED, installKind, installQuestion, onPath, recentlyDeclined, relaunchArgs } from './desktopUpdateLogic'
 import { appendLog, realPath, relaunchAfterExit, runInstaller } from './desktopUpdateRun'
 import { createDesktopUpdater } from './desktopUpdater'
 import { createAwakeKeeper } from './awakeBlocker'
@@ -56,7 +47,16 @@ import { createLiveListening, type LiveListening } from './liveListening'
 import { LaunchAborted } from './localHost'
 import { createLocalHosts, LocalRefusal, missingFolderError, PROFILE_IN_WSL, readableFolder } from './localHosts'
 import { launchEnv, profileDataDir, updatesDirOf } from './localProfile'
-import { buildsToDelete, consentedBy, holdAlso, holdFor, toRestart, type UpdateHold } from './hereGuard'
+import {
+  buildsToDelete,
+  holdAlso,
+  holdFor,
+  mustAskForUpdate,
+  syncAllowed,
+  toRestart,
+  type UpdateConsent,
+  type UpdateHold
+} from './hereGuard'
 import { createHerePolls } from './herePolls'
 import { createPopoutHost, setPopoutTitleBar, type PopoutHost, type PopoutWindow } from './popouts'
 import { portInUse, startLocalServer, type LocalServer } from './localServer'
@@ -184,7 +184,8 @@ const agentCursors = createAgentCursors({
 })
 let desktopUpdater: ReturnType<typeof createDesktopUpdater> | null = null // the app's own update, made once the app is ready
 let desktopInstalling = false // an update was asked for and has not ended
-let updateConsented = 0 // running replies the user already agreed to stop: asked by a page on this computer, or here for any other
+// Running replies the user already agreed to stop: asked by a page on this computer (its own only), or here for any other.
+let updateConsent: UpdateConsent = { kind: 'shell', n: 0 }
 let updateAsker: ViewRec | null = null // the view that asked for the update that runs now
 // From the moment an update wants the servers on this computer stopped until it is over: nothing may start one or a sync.
 let updateHold: UpdateHold | null = null
@@ -453,11 +454,13 @@ async function freshBusyOf(id: string): Promise<number | null> {
   }
 }
 
-/** Every server's running replies now; one that did not answer in time keeps its last count. */
-async function freshTotalBusy(): Promise<number> {
+/** Each server's running replies now; one that did not answer in time keeps its last count. */
+async function freshBusyEach(): Promise<{ id: string; busy: number }[]> {
   await polls.refreshAll()
-  return polls.totals().busy
+  return polls.ids().map((id) => ({ id, busy: polls.countsOf(id).busy }))
 }
+
+const freshTotalBusy = async (): Promise<number> => (await freshBusyEach()).reduce((a, c) => a + c.busy, 0)
 
 // Only that server's own name: another server on this computer keeps its cookie (cookies ignore the port).
 function dropCookie(origin: string, port: number): void {
@@ -1141,11 +1144,12 @@ function noteDeclined(): void {
 async function consentToUpdate(r: ViewRec, updater: NonNullable<typeof desktopUpdater>): Promise<string | null> {
   if (runsHere(r.entry)) {
     // Its page named its own replies only: another server's still ask in stopForUpdate before they stop.
-    updateConsented = consentedBy('page', await freshBusyOf(r.entry.id), 0)
+    updateConsent = { kind: 'page', id: r.entry.id, n: (await freshBusyOf(r.entry.id)) ?? 0 }
     return updater.status().latest
   }
-  updateConsented = consentedBy('shell', null, await freshTotalBusy())
-  const q = installQuestion(updater.status(), updateConsented)
+  const total = await freshTotalBusy()
+  updateConsent = { kind: 'shell', n: total }
+  const q = installQuestion(updater.status(), total)
   if (!q) return null // install() refuses it with the reason
   showMain()
   if (!(await askUpdate(q.message, q.button, q.detail))) {
@@ -1160,8 +1164,9 @@ async function stopForUpdate(): Promise<void> {
   if (syncDesktop?.isOpen()) throw new Error(SYNC_RUNNING.error)
   // A launch still in flight is stopped too, so it counts as running.
   updateHold = holdFor(hosts.active())
-  const busy = await freshTotalBusy()
-  if (mustAskToStop({ busy, consented: updateConsented })) {
+  const per = await freshBusyEach()
+  const busy = per.reduce((a, c) => a + c.busy, 0)
+  if (mustAskForUpdate(updateConsent, per)) {
     showMain() // the download took a while: the window may be in the tray by now
     if (!(await askUpdate(updateMessage(busy), 'Stop & Update'))) {
       noteDeclined()
@@ -1738,8 +1743,7 @@ async function start(): Promise<void> {
   nativeTheme.themeSource = loadLastTheme(serverFile()) ?? 'system'
   syncDesktop = createDesktopSync({
     parent: () => shell?.win ?? null,
-    // Sync is the default server's: with none in the list it has nothing to pause or bring back.
-    available: () => connecting === 0 && !updateHold && defaultRec() !== null,
+    available: () => connecting === 0 && !updateHold && syncAllowed(views.map((r) => r.entry.kind)),
     settingsFile: join(app.getPath('userData'), 'sync.env'),
     developmentConfig: app.isPackaged ? undefined : join(app.getAppPath(), '../zumi-bot-server/deploy/deploy.env'),
     // Sync pauses the Local server only, so only the Local view's edits matter.

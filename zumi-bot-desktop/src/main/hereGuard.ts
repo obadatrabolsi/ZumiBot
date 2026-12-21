@@ -1,3 +1,4 @@
+import { mustAskToStop } from './desktopUpdateLogic'
 import type { HereEntry } from './servers'
 
 export interface Counts {
@@ -29,7 +30,21 @@ export function toRestart(hold: UpdateHold | null, running: readonly string[], l
 export const buildsToDelete = (entry: HereEntry, updatesDir: string | null): string | null => (entry.kind === 'profile' ? updatesDir : null)
 
 /**
- * The running replies the user already agreed to stop. A page on this computer asked its user about its own server's
- * only, so another server's replies still ask before they stop; the shell's own question named the sum.
+ * What the user agreed to stop for an app update. A page on this computer asked about its own server's replies only
+ * (`page`); the shell's own question named the sum over every server (`shell`, 0 when nothing ran or nothing was asked).
  */
-export const consentedBy = (asker: 'page' | 'shell', own: number | null, total: number): number => (asker === 'page' ? (own ?? 0) : total)
+export type UpdateConsent = { kind: 'page'; id: string; n: number } | { kind: 'shell'; n: number }
+
+/**
+ * Whether stopping every server on this computer needs the shell's own question now. A page's yes covers its own
+ * server's replies up to the count it asked about, never another server's, even when the total is no higher.
+ */
+export function mustAskForUpdate(consent: UpdateConsent, per: readonly { id: string; busy: number }[]): boolean {
+  if (consent.kind === 'shell') return mustAskToStop({ busy: per.reduce((a, c) => a + c.busy, 0), consented: consent.n })
+  const own = per.filter((c) => c.id === consent.id).reduce((a, c) => a + c.busy, 0)
+  const others = per.filter((c) => c.id !== consent.id).reduce((a, c) => a + c.busy, 0)
+  return others > 0 || own > consent.n
+}
+
+/** Sync is the default server's: off only when profiles are listed without it. A VPS-only list keeps it. */
+export const syncAllowed = (kinds: readonly string[]): boolean => kinds.includes('local') || !kinds.includes('profile')

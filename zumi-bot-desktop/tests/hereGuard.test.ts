@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mustAskToStop } from '../src/main/desktopUpdateLogic'
-import { buildsToDelete, consentedBy, holdAlso, holdFor, sumCounts, toRestart } from '../src/main/hereGuard'
+import { buildsToDelete, holdAlso, holdFor, mustAskForUpdate, sumCounts, syncAllowed, toRestart } from '../src/main/hereGuard'
 
 describe('hereGuard', () => {
   it('sums the counts of every server on this computer', () => {
@@ -35,17 +34,52 @@ describe('hereGuard', () => {
     expect(buildsToDelete({ id: 'p', label: 'W', kind: 'profile', port: 4442, claudeDir: '/x' }, null)).toBeNull()
   })
 
-  it("never counts a page's yes for another server's replies", () => {
-    // A page on this computer asked about its own server's replies only.
-    expect(consentedBy('page', 1, 3)).toBe(1)
-    expect(consentedBy('page', null, 3)).toBe(0)
-    // The shell's own question named the sum.
-    expect(consentedBy('shell', 1, 3)).toBe(3)
-    const total = sumCounts([
-      { busy: 1, processes: 0 },
-      { busy: 2, processes: 0 }
-    ]).busy
-    expect(mustAskToStop({ busy: total, consented: consentedBy('page', 1, total) })).toBe(true)
-    expect(mustAskToStop({ busy: total, consented: consentedBy('shell', 1, total) })).toBe(false)
+  it("never spends a page's yes on another server's replies", () => {
+    const page = { kind: 'page' as const, id: 'a', n: 1 }
+    expect(mustAskForUpdate(page, [{ id: 'a', busy: 1 }])).toBe(false)
+    expect(mustAskForUpdate(page, [{ id: 'a', busy: 0 }])).toBe(false)
+    expect(mustAskForUpdate(page, [{ id: 'a', busy: 2 }])).toBe(true) // one more started during the download
+    // A's reply ended and one started on B: the total is the same, but B was never agreed to.
+    expect(
+      mustAskForUpdate(page, [
+        { id: 'a', busy: 0 },
+        { id: 'b', busy: 1 }
+      ])
+    ).toBe(true)
+    expect(
+      mustAskForUpdate({ kind: 'page', id: 'a', n: 2 }, [
+        { id: 'a', busy: 1 },
+        { id: 'b', busy: 1 }
+      ])
+    ).toBe(true)
+    expect(
+      mustAskForUpdate(page, [
+        { id: 'a', busy: 1 },
+        { id: 'b', busy: 0 }
+      ])
+    ).toBe(false)
+  })
+
+  it("keeps the total rule for the shell's own question, which named the sum", () => {
+    const shell = { kind: 'shell' as const, n: 3 }
+    const per = (a: number, b: number) => [
+      { id: 'a', busy: a },
+      { id: 'b', busy: b }
+    ]
+    expect(mustAskForUpdate(shell, per(1, 2))).toBe(false)
+    expect(mustAskForUpdate(shell, per(3, 0))).toBe(false)
+    expect(mustAskForUpdate(shell, per(2, 2))).toBe(true)
+    expect(mustAskForUpdate({ kind: 'shell', n: 0 }, per(0, 0))).toBe(false)
+    expect(mustAskForUpdate({ kind: 'shell', n: 0 }, per(0, 1))).toBe(true)
+    expect(mustAskForUpdate({ kind: 'shell', n: 0 }, [])).toBe(false)
+  })
+
+  it('turns Sync off only for profiles with no default server', () => {
+    expect(syncAllowed([])).toBe(true)
+    expect(syncAllowed(['vps'])).toBe(true) // a VPS-only list keeps Sync
+    expect(syncAllowed(['local', 'vps'])).toBe(true)
+    expect(syncAllowed(['local', 'profile'])).toBe(true)
+    expect(syncAllowed(['profile'])).toBe(false)
+    expect(syncAllowed(['vps', 'profile'])).toBe(false)
   })
 })

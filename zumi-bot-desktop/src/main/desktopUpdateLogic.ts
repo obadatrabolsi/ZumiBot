@@ -130,8 +130,9 @@ export function relaunchArgs(argv: readonly string[]): string[] {
 }
 
 /**
- * Whether stopping the Local server needs the shell's own question. Its page asks before it calls install, but only about
- * the replies running then (`consented`, 0 for none); for any other page the shell's first dialog did. Background processes alone do not ask, as for a server update.
+ * Whether stopping the servers on this computer needs the shell's own question, after the shell's first dialog named
+ * `consented` replies (0 for none). A page's own consent is per server: `mustAskForUpdate` (`hereGuard.ts`). Background
+ * processes alone do not ask, as for a server update.
  */
 export function mustAskToStop(o: { busy: number; consented: number }): boolean {
   return o.busy > o.consented
