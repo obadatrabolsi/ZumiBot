@@ -138,7 +138,7 @@ export interface ContainerRunnerDeps {
   owner: string
   /** Per-chat fake homes live here (~/.local/state/zumibot-containers). */
   stateRoot: string
-  /** Where agent files live (ZUMIBOT_AGENTS_DIR, else ~/.claude/agents): the agent's own file is mounted from here. */
+  /** Where agent files live (ZUMIBOT_AGENTS_DIR, else <CLAUDE_CONFIG_DIR or ~/.claude>/agents): the agent's own file is mounted from here. */
   agentsDir: string
   priv: Private
   node: string

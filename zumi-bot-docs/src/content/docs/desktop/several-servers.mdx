@@ -12,14 +12,14 @@ This page is about the desktop app. A browser tab always shows one server, as be
 ## Add a server
 
 1. **Open the server list.** Choose the **+** at the bottom of the rail, or press Ctrl+Shift+S (Cmd+Shift+S on a Mac). With one server there is no rail yet, so open **Settings**, then **Sync & server**, and choose **Switch server…** in the **Server** group. You can also start `zumibot --switch-server` from a terminal if you installed the `.deb` package.
-2. **Fill in Add server.** In the server list, choose **Add server** under the list to open the form. Choose **On this computer**, which runs a server here (its port, under **Port: 4318**, starts at 4318), or **On my own server**, then type the address in the **Server address** box, for example `https://zumibot.example.com`. It must start with `https://` and have no path after the host name. Then choose **Add server**.
+2. **Fill in Add server.** In the server list, choose **Add server** under the list to open the form. Choose **On this computer**, which runs a server here on a Claude account folder you pick (see [Several Claude accounts](/desktop/claude-accounts/)), or **On my own server**, then type the address in the **Server address** box, for example `https://zumibot.example.com`. It must start with `https://` and have no path after the host name. Then choose **Add server**.
 3. **Sign in if asked.** The new server opens at once. A server you host shows its own sign-in page if it needs one.
 
 Once there are two servers the rail appears, and **Settings** now says **Servers…** where it said **Switch server…**.
 
 Each server has a name, shown in the list and as a tooltip on the rail. A Local server is called "This PC", and any other server takes the first part of its address, such as `zumibot-mac`. Change it in the **Server name** box in the list. A name is 1 to 24 characters, and if it is not, you see "Enter a name of 1 to 24 characters."
 
-You can have up to 9 servers, and only one of them can be Local. Adding past those limits is refused with "At most 9 servers." or "Only one Local server can be added.", and adding an address that is already in the list with "That server is already in the list."
+You can have up to 9 servers. Several of them can run on this computer, each on its own Claude account folder. Adding past 9 is refused with "At most 9 servers.", a folder another server uses with "That Claude account folder is already used by" and that server's name, and an address that is already in the list with "That server is already in the list."
 
 ## The rail
 
@@ -70,13 +70,13 @@ The app shows desktop notifications from every server, not only the one on scree
 
 ## Remove a server
 
-In the server list, choose **Remove** next to a server. The button turns into **Remove?** (**Stop and remove?** for the server on this computer); choose it again within a few seconds. A server you host is then dropped from the window at once, and its notifications close; nothing happens to the server itself or its replies. Removing the Local server asks first when something would be lost: unsaved edits to an agent, or replies and [background processes](/projects/background-processes/) that stop with it. The button then reads **Stop & Remove**, or **Remove** when nothing is running. Removing the last server brings back the first screen, "Where should ZumiBot run?". Only one server can run on this computer, so once the list has one, **On this computer** is greyed out with a note saying so.
+In the server list, choose **Remove** next to a server. The button turns into **Remove?** (**Stop and remove?** for the server on this computer); choose it again within a few seconds. A server you host is then dropped from the window at once, and its notifications close; nothing happens to the server itself or its replies. Removing the Local server asks first when something would be lost: unsaved edits to an agent, or replies and [background processes](/projects/background-processes/) that stop with it. The button then reads **Stop & Remove**, or **Remove** when nothing is running. Removing the last server brings back the first screen, "Where should ZumiBot run?". Removing a [profile](/desktop/claude-accounts/#remove-a-profile) keeps its chats on disk. When the server on this computer runs in WSL on Windows, only one server can run here, so once the list has one, **On this computer** is greyed out with "Only one server can run on this computer in WSL."
 
 There is no button that replaces one server with another. To move from one to another, add the new one and then remove the old one, so a click meant only to look at another server never stops your Local server.
 
 ## Tips and limits
 
-- **Quitting only counts the Local server.** The app asks about running replies and processes on the Local server, since only it stops when you quit. Replies on a VPS or a Mac keep going. Unsaved agent edits in any server's window are asked about first, one server at a time.
+- **Quitting only counts the servers on this computer.** The app asks about running replies and processes on every server on this computer, since only they stop when you quit. Replies on a VPS or a Mac keep going. Unsaved agent edits in any server's window are asked about first, one server at a time.
 - **A server that cannot be reached retries by itself.** A server on its error page is tried again after 10 seconds, then 20, doubling up to 5 minutes, and it resets when the page loads. This suits a Mac on your network that is not up yet when you log in. The error page's **Retry** button tries at once. A server that shows its sign-in page does not retry, because only you can sign in. This also applies to a Local server that stops while you use the app: it is restarted by itself.
 - **Chats are not merged.** The chat list, search, agents, routines and workflows of each server stay on that server.
 - **One list, one app.** The list is saved with the app, not on a server. If you later install an older desktop app, it does not find the list and shows the first screen, and adding a server there would replace your list.

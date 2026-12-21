@@ -5,6 +5,8 @@
 // With FAKE_STDOUT_DIR, a side run (argv has --no-session-persistence) reads <dir>/<agent>.side.jsonl when that file exists.
 // FAKE_MCP_RESULTS_OUT: each #MCP_CALL appends {id, tool, text, isError} (a side run's tool results reach no chat item).
 // FAKE_HOOKS_OUT: each #PRE_TOOL appends {id, tool, agentId, blocked}.
+// FAKE_CONFIG_DIR_OUT: each run appends {configDir, message}: the CLAUDE_CONFIG_DIR it was started with (null when unset)
+// and its first stdin line, so a test with several servers on one fake can tell which account folder ran which message.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, writeSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
@@ -182,6 +184,7 @@ let steerWaiter = null
 const decoder = new StringDecoder('utf8')
 let pending = ''
 let started = false
+let firstMessage = ''
 let resolveFirst
 const firstLine = new Promise((r) => {
   resolveFirst = r
@@ -198,6 +201,7 @@ process.on('exit', () => {
 function onLine(l) {
   if (!started) {
     started = true
+    firstMessage = l
     resolveFirst()
     return
   }
@@ -245,6 +249,11 @@ process.stdin.on('end', () => {
   if (process.env.FAKE_EXIT_ON_STDIN_END === '1') process.exit(Number(process.env.FAKE_EXIT ?? 0))
 })
 await firstLine
+if (process.env.FAKE_CONFIG_DIR_OUT && streams)
+  appendFileSync(
+    process.env.FAKE_CONFIG_DIR_OUT,
+    JSON.stringify({ configDir: process.env.CLAUDE_CONFIG_DIR ?? null, message: firstMessage }) + '\n'
+  )
 
 async function responseTo(id) {
   if (!answered.has(id)) await new Promise((r) => waiters.set(id, r))

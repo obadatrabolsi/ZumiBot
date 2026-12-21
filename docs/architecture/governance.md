@@ -302,7 +302,7 @@ Code: `core/isolation/containerRunner.ts` (the podman argv, mounts, lifecycle), 
 
 ### 2.6 Recommendation
 
-- **Level 2 as the default for new agents** once Phase 2 lands and is proven on this PC and the VPS: it costs almost nothing per turn, needs only `bwrap` and `socat`, keeps every ZumiBot feature (bridges, hooks, pause, vault guard), and closes the two big holes (writes anywhere, network anywhere) for Bash. Existing agents stay **Off** until the user switches them (the rule that isolation-off agents behave exactly as today). Zumi Bot stays Off: its job is writing into `~/.claude/agents`, which is already its fixed folder and deny-ruled.
+- **Level 2 as the default for new agents** once Phase 2 lands and is proven on this PC and the VPS: it costs almost nothing per turn, needs only `bwrap` and `socat`, keeps every ZumiBot feature (bridges, hooks, pause, vault guard), and closes the two big holes (writes anywhere, network anywhere) for Bash. Existing agents stay **Off** until the user switches them (the rule that isolation-off agents behave exactly as today). Zumi Bot stays Off: its job is writing into the agents folder (`<CLAUDE_CONFIG_DIR or ~/.claude>/agents`), which is already its fixed folder and deny-ruled.
 - **Level 3 opt-in** for agents that run untrusted code or work on repos the user did not write (built; the auth-proxy probe passed).
 - **Computer use stays Off-only** (level 2 shows it as outside the sandbox; level 3 refuses it).
 

@@ -1,20 +1,24 @@
 // Desktop e2e of the fleet view: one window, two real servers. A is the shell's own Local server (home, first in the
 // list); B is a VPS-mode server this test starts on loopback (http on 127.0.0.1 is allowed only for the unpacked shell).
+// Step 11 adds P, a profile: a second server on this computer on its own Claude account folder (<tmp>/claude-work).
 // Usage: npm run e2e:fleet   (root build, then this against the unpacked shell)
 //
 // Hard rules: every process gets a tmp HOME, XDG_CONFIG_HOME, ZUMIBOT_DATA_DIR and ZUMIBOT_VAULT_KEY_FILE, so the real
-// ~/.config/ZumiBot, ~/.local/share/zumibot and vault key are never touched; only the Electron started here (with its
-// Local server child) and server B are ever stopped. The windows open on a throwaway X display (throwawayDisplay.mjs).
+// ~/.config/ZumiBot, ~/.local/share/zumibot and vault key are never touched; an inherited CLAUDE_CONFIG_DIR is dropped, so
+// the default account folder is <tmp>/home/.claude and P's is a tmp folder too, and P's data and key folders follow A's
+// into <tmp>. The fake claude is named in each data folder's settings.json and is first on PATH as well, so no real
+// claude ever runs. Only the Electron started here (with its server children) and server B are ever stopped. The windows
+// open on a throwaway X display (throwawayDisplay.mjs).
 // Cards come from the fake claude (a can_use_tool control_request plus #WAIT_RESPONSE in its script, read when a run
 // starts) in ZUMIBOT_PERMISSION_MODE=manual, as e2e:inbox makes them, so no real CLI call is made.
 //
 // Two facts this suite leans on: Playwright's keyboard (CDP input) never reaches the shell's before-input-event, so
 // Ctrl+digit and zoom keys are sent with webContents.sendInputEvent from the main process; and the answer gate wants real
 // input on home's view within 3 s, which a Playwright mouse click on the view's page is (Electron's input-event sees it).
-import { randomUUID } from 'node:crypto'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, delimiter, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron } from 'playwright-core'
 import { freePort, signIn, start } from '../../zumi-bot-server/e2e/harness.mjs'
@@ -26,7 +30,9 @@ const OVERALL_TIMEOUT = 300_000
 const T = 15_000
 const A = 'aaaaaaaa'
 const B = 'bbbbbbbb'
+const P = 'cccccccc'
 const AGENT = 'e2e-fleet-agent'
+const WORK_EMAIL = 'work@example.invalid'
 
 const assert = (c, m) => {
   if (!c) throw new Error(`ASSERT: ${m}`)
@@ -100,6 +106,40 @@ const cardScript = (requestId) =>
     }),
     line({ type: 'result', subtype: 'success', is_error: false, result: 'Done.', session_id: SID, uuid: randomUUID() })
   ].join('\n') + '\n'
+// A reply with no card: the turn ends by itself.
+const replyScript = () =>
+  [
+    line({ type: 'system', subtype: 'init', session_id: SID, model: 'claude-haiku-5-5', permissionMode: 'default' }),
+    line({
+      type: 'assistant',
+      message: {
+        model: 'claude-haiku-5-5',
+        id: `msg_${randomUUID()}`,
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Hi.' }],
+        stop_reason: null,
+        usage: { input_tokens: 2, output_tokens: 2 }
+      },
+      parent_tool_use_id: null,
+      session_id: SID,
+      uuid: randomUUID()
+    }),
+    line({ type: 'result', subtype: 'success', is_error: false, result: 'Hi.', session_id: SID, uuid: randomUUID() })
+  ].join('\n') + '\n'
+
+// The shell's profileKey (localProfile.ts), so P's data folder can be seeded before it starts; step 11 checks that the
+// server made no other folder, which would mean this copy and the shell disagree.
+const profileKeyOf = (dir) => {
+  const r = resolve(dir)
+  const slug = basename(r)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 32)
+    .replace(/^-+|-+$/g, '')
+  const id = process.platform === 'win32' ? r.toLowerCase() : r
+  return `${slug || 'profile'}-${createHash('sha256').update(id).digest('hex').slice(0, 6)}`
+}
 
 const tmp = await mkdtemp(join(tmpdir(), 'zumibot-e2e-fleet-'))
 const home = join(tmp, 'home')
@@ -111,6 +151,13 @@ const folder = join(tmp, 'work')
 const scriptA = join(tmp, 'script-a.jsonl')
 const responsesA = join(tmp, 'responses-a.jsonl')
 const responsesB = join(tmp, 'responses-b.jsonl')
+// P: a profile on its own account folder. Its data folder sits beside A's (<tmp>/zumibot-profiles/<key>).
+const claudeWork = join(tmp, 'claude-work')
+const keyP = profileKeyOf(claudeWork)
+const profilesDir = join(tmp, 'zumibot-profiles')
+const dataP = join(profilesDir, keyP)
+const runsOut = join(tmp, 'config-dirs.jsonl') // the fake's FAKE_CONFIG_DIR_OUT
+const herePids = [] // every server on this computer seen in step 11, for cleanup
 const errors = [] // Electron's stderr, by line
 const pageErrors = []
 let app = null
@@ -130,7 +177,7 @@ async function cleanup() {
       if ((await readFile(`/proc/${k}/cmdline`, 'utf8').catch(() => '')).includes('server.mjs')) stray.push(k)
     }
   }
-  for (const pid of [serverPid, ...stray, electronPid]) {
+  for (const pid of [serverPid, ...herePids, ...stray, electronPid]) {
     if (pid && alive(pid)) {
       try {
         process.kill(pid, 'SIGKILL')
@@ -223,6 +270,11 @@ const railIcons = (rail) =>
     }))
   )
 const iconOf = async (rail, id) => (await railIcons(rail)).find((i) => i.id === id)
+// The manager's Remove asks in place: the first click arms it ("Confirm: remove <label>"), the second removes.
+async function removeInManager(manager, label) {
+  await manager.getByRole('button', { name: `Remove ${label}`, exact: true }).click()
+  await manager.getByRole('button', { name: `Confirm: remove ${label}`, exact: true }).click()
+}
 
 async function launch(env) {
   app = await _electron.launch({ args: [ROOT], env, timeout: 30_000 })
@@ -253,18 +305,27 @@ async function findServerPid() {
 const watch = (p) => p.on('pageerror', (e) => pageErrors.push(`${p.url()}: ${e.message}`))
 
 try {
-  for (const d of [home, userData, dataA, agentsDir, folder]) await mkdir(d, { recursive: true })
+  const shimDir = join(tmp, 'bin')
+  for (const d of [home, userData, dataA, dataP, agentsDir, folder, shimDir, join(claudeWork, 'agents')])
+    await mkdir(d, { recursive: true })
+  const agentFile = `---\nname: ${AGENT}\ndescription: Fleet e2e agent.\nmodel: haiku\n---\nYou are a test agent.\n`
+  await writeFile(join(agentsDir, `${AGENT}.md`), agentFile)
+  // P's account folder: a login the shell reads (no real token: only the fake claude ever runs) and its own agents.
   await writeFile(
-    join(agentsDir, `${AGENT}.md`),
-    `---\nname: ${AGENT}\ndescription: Fleet e2e agent.\nmodel: haiku\n---\nYou are a test agent.\n`
+    join(claudeWork, '.claude.json'),
+    JSON.stringify({ oauthAccount: { emailAddress: WORK_EMAIL, organizationName: 'Work Org' } }),
+    { mode: 0o600 }
   )
-  // A's fake claude, as the harness sets B's up: a shim named in settings.json, the script from FAKE_STDOUT_FILE.
-  const shim = join(tmp, 'claude')
+  await writeFile(join(claudeWork, 'agents', `${AGENT}.md`), agentFile)
+  // A's and P's fake claude, as the harness sets B's up: a shim named in settings.json, the script from FAKE_STDOUT_FILE.
+  const shim = join(shimDir, 'claude')
   await writeFile(shim, `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`)
   await chmod(shim, 0o755)
-  await writeFile(join(dataA, 'settings.json'), JSON.stringify({ claudePath: shim }))
-  // As the harness seeds B's: no first-start connectors switch-over (a probe of the home folder).
-  await writeFile(join(dataA, 'connectors.json'), JSON.stringify({ v: 1, agents: {}, migration: 'kept' }), { mode: 0o600 })
+  for (const d of [dataA, dataP]) {
+    await writeFile(join(d, 'settings.json'), JSON.stringify({ claudePath: shim }))
+    // As the harness seeds B's: no first-start connectors switch-over (a probe of the home folder).
+    await writeFile(join(d, 'connectors.json'), JSON.stringify({ v: 1, agents: {}, migration: 'kept' }), { mode: 0o600 })
+  }
   await writeFile(scriptA, cardScript('req-a0'))
 
   // Server B: VPS mode with password and 2FA set up, its own temp data dir, HOME and vault key (the harness's).
@@ -295,9 +356,12 @@ try {
   // server it starts with this env; server B's harness strips them the same way.
   const inherited = { ...process.env }
   for (const key of Object.keys(inherited))
-    if (key.startsWith('ZUMIBOT_') || key === 'ELECTRON_RUN_AS_NODE' || key === 'XDG_DATA_HOME') delete inherited[key]
+    if (key.startsWith('ZUMIBOT_') || key === 'ELECTRON_RUN_AS_NODE' || key === 'XDG_DATA_HOME' || key === 'CLAUDE_CONFIG_DIR')
+      delete inherited[key]
   const env = {
     ...inherited,
+    // The fake first on PATH too: should P's data folder not be the one seeded above, its server still finds no real claude.
+    PATH: [shimDir, inherited.PATH].filter(Boolean).join(delimiter),
     HOME: home,
     XDG_CONFIG_HOME: xdgConfig,
     ZUMIBOT_DATA_DIR: dataA,
@@ -524,7 +588,7 @@ try {
   await rail.click(tid('rail-add'))
   const manager2 = await waitForPage(app, (u) => u.endsWith('/pages/picker.html'), T, 'the manager')
   await manager2.waitForSelector(`${tid('server-list')} li`)
-  await manager2.getByRole('button', { name: 'Remove Mac', exact: true }).click()
+  await removeInManager(manager2, 'Mac')
   await waitUntil(async () => (await manager2.evaluate(() => window.zumibotPages.servers())).servers.length === 1, T, 'one server left')
   await manager2.click('#done')
   await waitUntil(async () => (await frameState()).views.length === 1, T, 'one view left')
@@ -558,10 +622,8 @@ try {
   assert(alive(b.server.pid), 'server B ended with the app')
   const bAnswers = await fetch(`${originB}/login`).then((r) => r.status)
   assert(bAnswers === 200, `server B answers ${bAnswers} after Quit`)
-  ok('9. Quit ended Electron and the Local server; server B is still up (stopped by the test)')
+  ok('9. Quit ended Electron and the Local server; server B is still up (stopped by the test, after step 11)')
   app = null
-  await Promise.race([b.stop().catch(() => {}), sleep(30_000)])
-  b = null
 
   // 10. Removing Local while a reply runs (a turn held on its card): the dialog's button is "Stop & Remove", and Remove
   // stops the server and leaves the first-run manager. A second launch, on the one-Local list step 8 saved.
@@ -585,7 +647,7 @@ try {
   await sendKeys(originA, 'S', ['control', 'shift'])
   const manager3 = await waitForPage(app, (u) => u.endsWith('/pages/picker.html'), T, 'the manager')
   await manager3.waitForSelector(`${tid('server-list')} li`)
-  await manager3.getByRole('button', { name: 'Remove This PC', exact: true }).click()
+  await removeInManager(manager3, 'This PC')
   await waitUntil(async () => (await app.evaluate(() => globalThis.__asked.length)) > 0, T, 'the remove dialog')
   const asked = await app.evaluate(() => globalThis.__asked)
   assert(
@@ -596,7 +658,7 @@ try {
   assert(!alive(serverPid), 'the Local server is still alive after Stop & Remove')
   serverPid = null
   await waitUntil(
-    async () => ((await manager3.locator('#title').textContent()) ?? '') === 'Connect to a server',
+    async () => ((await manager3.locator('#title').textContent()) ?? '') === 'Where should ZumiBot run?',
     T,
     'the first-run manager'
   )
@@ -615,6 +677,169 @@ try {
   await Promise.race([exited2, sleep(20_000).then(() => Promise.reject(new Error('Electron did not exit after Quit (no server)')))])
   app = null
   ok('10. removing Local with a reply running asks "Stop & Remove"; Remove stops the server and leaves the first-run manager')
+
+  // 11. A profile: three servers, two of them on this computer, each on its own Claude account folder.
+  const portP = await freePort()
+  const originP = `http://127.0.0.1:${portP}`
+  await writeFile(
+    join(userData, 'server.json'),
+    JSON.stringify({
+      v: 2,
+      servers: [
+        { id: A, label: 'This PC', kind: 'local', port: portA },
+        { id: B, label: 'Mac', kind: 'vps', url: originB },
+        { id: P, label: 'Work', kind: 'profile', port: portP, claudeDir: claudeWork }
+      ],
+      selected: A
+    }),
+    { mode: 0o600 }
+  )
+  await writeFile(scriptA, replyScript()) // read by both servers' fake claude: neither turn waits on a card
+  await launch({ ...env, FAKE_CONFIG_DIR_OUT: runsOut })
+  await app.evaluate(({ dialog, shell }) => {
+    globalThis.__external = []
+    shell.openExternal = async (u) => void globalThis.__external.push(u)
+    // Nothing runs when P is removed, so no question is expected; should one come, it is answered and noted, not hung on.
+    globalThis.__asked = []
+    dialog.showMessageBox = async (...args) => {
+      const opts = args.find((a) => a && Array.isArray(a.buttons))
+      globalThis.__asked.push({ message: opts?.message, buttons: opts?.buttons })
+      return { response: 1, checkboxChecked: false }
+    }
+  })
+  const rail3 = await waitForPage(app, (u) => u.endsWith('/pages/rail.html'), 30_000, 'the rail page')
+  const pageA3 = await waitForPage(app, (u) => u.startsWith(originA), 60_000, "A's page")
+  const pageB3 = await waitForPage(app, (u) => u.startsWith(originB), 30_000, "B's page")
+  const pageP = await waitForPage(app, (u) => u.startsWith(originP), 60_000, "P's page")
+  for (const p of [pageA3, pageB3, pageP]) watch(p)
+  await pageA3.waitForSelector(tid('new-agent'), { timeout: 40_000 })
+  await pageP.waitForSelector(tid('new-agent'), { timeout: 40_000 })
+  await waitUntil(() => ['/login', '/'].includes(new URL(pageB3.url()).pathname), T, "B's page (sign-in or app)")
+  await waitUntil(async () => (await railIcons(rail3)).length === 3, T, 'three rail icons')
+  const icons3 = (await railIcons(rail3)).map((i) => i.id)
+  assert(JSON.stringify(icons3) === JSON.stringify([A, B, P]), `rail icons ${JSON.stringify(icons3)}`)
+  const serverPids = async () => {
+    const found = []
+    for (const k of await childPids(electronPid))
+      if ((await readFile(`/proc/${k}/cmdline`, 'utf8').catch(() => '')).includes('server.mjs')) found.push(k)
+    return found
+  }
+  await waitUntil(async () => (await serverPids()).length === 2, 30_000, 'two server children (A and P)')
+  herePids.push(...(await serverPids()))
+  ok('11a. three views reach their pages: A and P (a profile) on this computer, B on its own; the rail shows three icons')
+
+  // Two cookies, one per port: P's did not replace A's, so A's page still gets in.
+  const cookieNames = async () => app.evaluate(async ({ session }) => (await session.defaultSession.cookies.get({})).map((c) => c.name))
+  const names = await cookieNames()
+  assert(names.includes(`cb_local_${portA}`) && names.includes(`cb_local_${portP}`), `cookies ${JSON.stringify(names)}`)
+  assert(Array.isArray(await rpc(pageA3, 'chats:list', [])), "A's page did not answer chats:list")
+  ok(`11b. cookies cb_local_${portA} and cb_local_${portP} both set; A's page still answers an RPC after P started`)
+
+  // A chat on each: P's run gets its account folder as CLAUDE_CONFIG_DIR, A's none (the shell's default, ~/.claude).
+  const chatP = (await rpc(pageP, 'chats:create', [AGENT, folder])).id
+  await rpc(pageP, 'chats:send', [chatP, 'Hello from Work', []], false)
+  await waitUntil(() => idle(dataP, chatP).catch(() => false), 30_000, "P's turn to end")
+  const chatA3 = (await rpc(pageA3, 'chats:create', [AGENT, folder])).id
+  await rpc(pageA3, 'chats:send', [chatA3, 'Hello from This PC', []], false)
+  await waitUntil(() => idle(dataA, chatA3), 30_000, "A's turn to end")
+  const runs = (await readFile(runsOut, 'utf8').catch(() => ''))
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
+  const runP = runs.filter((r) => r.message.includes('Hello from Work'))
+  const runA = runs.filter((r) => r.message.includes('Hello from This PC'))
+  assert(runP.length > 0 && runP.every((r) => r.configDir === claudeWork), `P's runs: ${JSON.stringify(runP)}`)
+  assert(runA.length > 0 && runA.every((r) => r.configDir === null), `A's runs: ${JSON.stringify(runA)}`)
+  ok("11c. P's chat ran the fake claude with CLAUDE_CONFIG_DIR = its account folder; A's ran it with none")
+
+  // P's data folder is <tmp>/zumibot-profiles/<key>, beside A's; each holds only its own chat.
+  const profileFolders = await readdir(profilesDir)
+  assert(JSON.stringify(profileFolders) === JSON.stringify([keyP]), `profile data folders ${JSON.stringify(profileFolders)}`)
+  const idsP = (await chatsOf(dataP)).map((c) => c.id)
+  const idsA = (await chatsOf(dataA)).map((c) => c.id)
+  assert(idsP.includes(chatP) && !idsP.includes(chatA3), `P's chats ${JSON.stringify(idsP)}`)
+  assert(idsA.includes(chatA3) && !idsA.includes(chatP), `A's chats ${JSON.stringify(idsA)}`)
+  ok(`11d. P's data folder is zumibot-profiles/${keyP} and holds its chat; A's data folder does not`)
+
+  // Remove P in the manager: the ask names the folder its chats stay in, the line after says so, A keeps running.
+  await rail3.click(tid('rail-add'))
+  const manager4 = await waitForPage(app, (u) => u.endsWith('/pages/picker.html'), T, 'the manager')
+  watch(manager4)
+  await manager4.waitForSelector(`${tid('server-list')} li`)
+  const rowP = manager4.locator(`${tid('server-list')} li[data-id="${P}"]`)
+  assert(((await rowP.textContent()) ?? '').includes(WORK_EMAIL), "P's row does not name its account")
+  await manager4.getByRole('button', { name: 'Remove Work', exact: true }).click()
+  const askNote = ((await rowP.locator('.row-note').textContent()) ?? '').trim()
+  assert(askNote === `Its chats stay in ${dataP}.`, `the remove ask reads ${JSON.stringify(askNote)}`)
+  await manager4.getByRole('button', { name: 'Confirm: remove Work', exact: true }).click()
+  await waitUntil(async () => (await manager4.evaluate(() => window.zumibotPages.servers())).servers.length === 2, T, 'P to leave the list')
+  const keptText = async () => ((await manager4.locator('#kept-note').textContent()) ?? '').trim()
+  await waitUntil(async () => (await keptText()) !== '', T, 'the line after removal')
+  const kept = await keptText()
+  assert(
+    kept === `Its chats stay in ${dataP}. Add the same account folder again to get them back.`,
+    `the line after removal reads ${JSON.stringify(kept)}`
+  )
+  const up = (origin) =>
+    fetch(`${origin}/login`).then(
+      () => true,
+      () => false
+    )
+  await waitUntil(async () => !(await up(originP)), 30_000, "P's server to stop")
+  await waitUntil(async () => (await serverPids()).length === 1, 30_000, "P's server process to end")
+  herePids.splice(0, herePids.length, ...herePids.filter(alive)) // P's old pid is dead: never killed later
+  await waitUntil(() => pageP.isClosed() || !allPages(app).includes(pageP), T, "P's page to close")
+  await waitUntil(async () => !(await cookieNames()).includes(`cb_local_${portP}`), T, "P's cookie to go")
+  assert((await stat(join(dataP, 'chats.json'))).isFile(), "P's data folder left the disk")
+  assert(
+    (await chatsOf(dataP)).some((c) => c.id === chatP),
+    "P's chat left its data folder"
+  )
+  assert(
+    (await rpc(pageA3, 'chats:list', [])).some((c) => c.id === chatA3),
+    "A's page stopped answering after P was removed"
+  )
+  const asked3 = await app.evaluate(() => globalThis.__asked)
+  if (asked3.length) console.log(`NOTE removing P asked ${JSON.stringify(asked3)}`)
+  ok("11e. removing P names its data folder before and after; the folder stays on disk, P's server stops, A keeps running")
+
+  // Add the same account folder again (Browse, the folder dialog answered here): its chat is back.
+  await app.evaluate(({ dialog }, dir) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
+  }, claudeWork)
+  await manager4.click('#show-add')
+  await manager4.check('input[name="kind"][value="local"]')
+  await manager4.click('#browse')
+  await waitUntil(async () => manager4.locator('#other-picked').isVisible(), T, 'the picked folder under Other folder')
+  assert(((await manager4.locator('#other-picked').textContent()) ?? '').includes(WORK_EMAIL), 'the picked folder shows no account')
+  await manager4.fill('#profile-name', 'Work')
+  await manager4.click('#port-row summary')
+  await manager4.fill('#port', String(portP))
+  await manager4.click('#go')
+  const pageP2 = await waitForPage(app, (u) => u.startsWith(originP), 60_000, "P's page again")
+  watch(pageP2)
+  await pageP2.waitForSelector(tid('new-agent'), { timeout: 40_000 })
+  const again = JSON.parse(await readFile(join(userData, 'server.json'), 'utf8')).servers.find((s) => s.kind === 'profile')
+  assert(again?.claudeDir === claudeWork && again.label === 'Work' && again.port === portP, `server.json profile ${JSON.stringify(again)}`)
+  assert(
+    (await rpc(pageP2, 'chats:list', [])).some((c) => c.id === chatP),
+    "P's chat is not back"
+  )
+  assert(JSON.stringify(await readdir(profilesDir)) === JSON.stringify([keyP]), 'adding P again made another data folder')
+  for (const k of await serverPids()) if (!herePids.includes(k)) herePids.push(k)
+  ok("11f. adding the same account folder again shows P's chat")
+
+  // Quit ends both servers on this computer; B is still up until the test stops it.
+  const exited3 = new Promise((resolve) => app.process().once('exit', resolve))
+  await app.evaluate(({ app: a }) => a.quit())
+  await Promise.race([exited3, sleep(20_000).then(() => Promise.reject(new Error('Electron did not exit after Quit (step 11)')))])
+  for (let i = 0; i < 100 && herePids.some(alive); i++) await sleep(100)
+  assert(!herePids.some(alive), `a server on this computer is still alive after Quit: ${herePids.filter(alive)}`)
+  herePids.length = 0 // dead: cleanup must never SIGKILL whatever reuses these pids
+  app = null
+  ok('11g. Quit ended Electron and both servers on this computer')
+  await Promise.race([b.stop().catch(() => {}), sleep(30_000)])
+  b = null
 
   // Chromium logs once that a window type atom is not in its cache (as in e2e:desktop). Lines, so a real error sharing a
   // chunk with it still counts.

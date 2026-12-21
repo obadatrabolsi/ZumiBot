@@ -1,0 +1,86 @@
+---
+title: Several Claude accounts
+description: Run a second server on this computer with its own Claude account, so work and personal chats, agents, usage and secrets stay apart while both run at once.
+sidebar:
+  order: 3
+---
+
+If you have two Claude subscriptions, for example a personal one and one from work, the desktop app can run a server for each of them on this computer at the same time. Each extra one is a **profile**: a server on this computer that starts with its own Claude account folder. It has its own Claude login and usage, its own chats, agents, skills and agent memory, and its own vault and connectors. Both sit on the [rail](/desktop/several-servers/), one click or Ctrl+1 and Ctrl+2 apart, and switching never stops or reloads either of them.
+
+The server you already had on this computer stays as it was: the same chats and the same account, from your usual Claude folder. Nothing is moved.
+
+## Sign in to the account first
+
+A profile uses a Claude account folder that is already signed in. The app does not sign in for you. Pick a folder for the second account, for example `.claude-work` in your home folder, and start Claude Code with it in a terminal:
+
+```bash
+CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude
+```
+
+On Windows, in PowerShell:
+
+```powershell
+$env:CLAUDE_CONFIG_DIR = "$HOME\.claude-work"; claude
+```
+
+Type `/login`, sign in with that account, then quit Claude Code.
+
+## Add a profile
+
+1. **Open the server list.** Choose the **+** on the rail, or press Ctrl+Shift+S (Cmd+Shift+S on a Mac), then choose **Add server**.
+2. **Choose On this computer, then fill in its fields.**
+   - **Name** is what the rail and the list call it, for example "Work". It follows the folder you pick until you type your own.
+   - **Claude account folder** lists your usual Claude folder first, then every signed-in folder in your home folder whose name starts with `.claude-`, each with its account's email and organization. A folder another server already uses is greyed out and reads "used by" and that server's name. For a folder somewhere else, choose **Other folder…** and **Browse**.
+   - **Port** is filled in with the next free one. Change it only if another program uses that port.
+3. **Choose Add server.** The profile starts and opens.
+
+Your usual Claude folder is always listed, signed in or not, so the first server on this computer can always be added back; it is the server you had before, with all its chats. Any other folder needs a login. Without one the app says "No Claude login in this folder. Run claude with CLAUDE_CONFIG_DIR set to it and sign in, then try again."
+
+In the server list, each server on this computer shows its account folder and email under its name. The email shows only there.
+
+## What is separate, and what is shared
+
+Each profile has its own:
+
+- Claude login, and so its own usage and limits
+- chats, agents, skills, agent memory and settings
+- [vault](/safety/vault/) with its own key, and its own connectors
+
+Every profile runs as you, on the same computer, so these stay shared:
+
+- the logins of other engines, such as Codex, Gemini, Grok and Antigravity
+- your git, GitHub CLI and SSH identity
+- file access: an agent in one profile can read any file you can, including work done in another profile
+
+Profiles keep accounts and data apart. They are not a security wall.
+
+## Linked folders
+
+Some account folders hold links instead of folders of their own. For example, `.claude-work/agents` may point at the `agents` folder of your usual Claude folder. Such a profile still has its own login, usage, chats and secrets, but shares the linked folders with the one they point at. The app leaves this as it is and says it under the folder in the form, for example "Shares agents, skills and session logs with ~/.claude (linked folders)." To keep agents apart too, replace the link with a real folder before you add the profile.
+
+## Remove a profile
+
+In the server list, choose **Remove** next to the profile, then **Stop and remove?** within a few seconds. While it asks, the row says where the profile's chats stay: "Its chats stay in" and its data folder. If replies or background processes are running, the app asks first, and names that folder too. After removal, a line under the list reads "Its chats stay in" that folder, then "Add the same account folder again to get them back."
+
+:::note
+Removing a profile keeps its chats, settings and vault on disk; only its downloaded server updates are deleted. Add the same account folder again and they are all back.
+:::
+
+## Tips and limits
+
+- **The account folder is fixed.** You cannot change a profile's account folder once it is added, because its chats' Claude sessions live in that folder. You can change its name and port.
+- **A missing folder stops only that profile.** If the account folder is gone, for example on a drive that is not plugged in, that profile's page reads "The Claude account folder for Work is missing:" and the path, and the app creates nothing. Other servers keep running, and the page tries again by itself.
+- **Login variables do not reach a profile.** If your shell sets `ANTHROPIC_API_KEY` or a Claude token, a profile ignores it and always uses its folder's login. The first server on this computer uses them as before.
+- **Updates.** Each profile offers and installs its own server update on its own page, and one profile updating never touches another. When you update the app itself, agreeing on one server's page covers only that server's replies: if replies are running on another server, the app asks first, with **Stop & Update**.
+- **Quitting** asks about running replies and processes on every server on this computer, since they all stop.
+- **Sync stays with your first server.** [Sync](/desktop/sync/) works with the server on this computer that uses your usual Claude folder. If the list has profiles but not that server, Sync is unavailable.
+- **Not in WSL.** When the server on this computer runs in WSL on Windows, profiles are not available, and the app says "Profiles are not available when the local server runs in WSL."
+- **Older app versions.** An older desktop app skips profiles in the server list, and drops them if it saves the list. Their chats stay on disk: add the account folder again in a newer app.
+
+## Related
+
+- [Several servers](/desktop/several-servers/)
+- [Local mode and server mode](/desktop/local-vs-server/)
+- [Vault](/safety/vault/)
+- [Sync](/desktop/sync/)
+- [Desktop app updates](/desktop/updates/)
