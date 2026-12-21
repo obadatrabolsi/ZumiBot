@@ -27,7 +27,10 @@ import {
 } from '@zumibot/shared/fleet'
 import { popoutChatFrom, type PopoutBridge } from '@zumibot/shared/popout'
 import type { ServerMode, ThemePref } from '@zumibot/shared/types'
+import type { AccountChoice } from '../main/claudeAccounts'
 import type { RailIcon } from '../main/railState'
+
+type AccountFolderChoice = AccountChoice
 
 // Passed by the main process (webPreferences.additionalArguments). Empty for the picker and error pages.
 const arg = (name: string): string => {
@@ -75,9 +78,21 @@ if (location.protocol === 'file:' && arg('sync-page') === '1') {
   }
   contextBridge.exposeInMainWorld('zumibotPages', {
     servers: (): Promise<{
-      servers: { id: string; label: string; origin: string; kind: string; home: boolean }[]
+      servers: {
+        id: string
+        label: string
+        origin: string
+        kind: string
+        claudeDir: string | null
+        home: boolean
+        // A server on this computer's account, read at each call; email is for this window only.
+        account: { display: string; email: string | null } | null
+        dataDir: string | null // where a removed profile's chats stay; null for Local and hosted rows
+      }[]
       selected: string | null
     }> => ipcRenderer.invoke('pages:servers'),
+    accounts: (): Promise<{ folders: AccountFolderChoice[]; port: number; wsl: boolean } | null> => ipcRenderer.invoke('pages:accounts'),
+    pickFolder: (): Promise<{ ok: boolean; folder?: AccountFolderChoice; error?: string }> => ipcRenderer.invoke('pages:pickFolder'),
     addServer: (choice: unknown): Result => ipcRenderer.invoke('pages:add', choice),
     removeServer: (id: string): Result => ipcRenderer.invoke('pages:remove', String(id)),
     renameServer: (id: string, label: string): Result => ipcRenderer.invoke('pages:rename', String(id), String(label)),

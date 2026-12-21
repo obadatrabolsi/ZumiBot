@@ -48,6 +48,16 @@ import { LaunchAborted } from './localHost'
 import { createLocalHosts, LocalRefusal, missingFolderError, PROFILE_IN_WSL, readableFolder } from './localHosts'
 import { launchEnv, profileDataDir, updatesDirOf } from './localProfile'
 import {
+  accountChoice,
+  accountChoices,
+  managerView,
+  nextPort,
+  NO_LOGIN,
+  profileRequest,
+  usedPorts,
+  type FolderRules
+} from './claudeAccounts'
+import {
   buildsToDelete,
   holdAlso,
   holdFor,
@@ -77,7 +87,6 @@ import {
   loadLastTheme,
   loadServerList,
   localRunsInWsl,
-  managerRows,
   moveServer,
   moveTarget,
   parseServerChoice,
@@ -92,6 +101,7 @@ import {
   setLocalPort,
   setServerUrl,
   type ListRules,
+  type ServerChoice,
   type ServerEntry,
   type ServerList
 } from './servers'
@@ -320,6 +330,12 @@ const allowLoopbackHttp = (): boolean => !app.isPackaged
 const inWsl = localRunsInWsl()
 // The default Claude folder is the Local server's account; a profile must not repeat it.
 const rules = (): ListRules => ({ defaultClaudeDir: process.env['CLAUDE_CONFIG_DIR'] || join(app.getPath('home'), '.claude') })
+// What claudeAccounts.ts reads account folders with: the real home, and whether the default folder came from the shell's CLAUDE_CONFIG_DIR.
+const folderRules = (): FolderRules => ({
+  home: app.getPath('home'),
+  defaultClaudeDir: rules().defaultClaudeDir,
+  envHasConfigDir: Boolean(process.env['CLAUDE_CONFIG_DIR'])
+})
 const serverFile = (): string => join(app.getPath('userData'), 'server.json')
 const serverEntry = (): string =>
   app.isPackaged
@@ -1009,6 +1025,7 @@ function closeManager(): void {
   focusContent()
 }
 
+let pickingFolder = false // one folder dialog at a time
 let removingHere = false // one removal at a time, as one manager row asks at a time
 
 /**
@@ -1277,17 +1294,55 @@ function makeDesktopUpdater(): ReturnType<typeof createDesktopUpdater> {
 
 function registerIpc(): void {
   // The manager's calls: each answers only the manager's own main frame, and re-checks what the page sent.
-  ipcMain.handle('pages:servers', (e) => (fromManager(e) ? managerRows(list) : { servers: [], selected: null }))
+  ipcMain.handle('pages:servers', (e) =>
+    fromManager(e) ? managerView(list, folderRules(), (dir) => profileDataDir(dir, hereWhere())) : { servers: [], selected: null }
+  )
+  // The add form's folders: every signed-in account folder with who uses it. Emails go to the manager's page only.
+  ipcMain.handle('pages:accounts', (e) => {
+    if (!fromManager(e)) return null
+    return {
+      folders: inWsl ? [] : accountChoices(folderRules(), list.servers),
+      port: nextPort(usedPorts(list)),
+      wsl: inWsl
+    }
+  })
+  ipcMain.handle('pages:pickFolder', async (e) => {
+    if (!fromManager(e)) return NOT_ALLOWED
+    if (inWsl) return { ok: false, error: PROFILE_IN_WSL }
+    if (pickingFolder) return { ok: false }
+    pickingFolder = true
+    try {
+      const opts = { properties: ['openDirectory' as const, 'showHiddenFiles' as const], defaultPath: app.getPath('home') }
+      const r = shell && !shell.win.isDestroyed() ? await dialog.showOpenDialog(shell.win, opts) : await dialog.showOpenDialog(opts)
+      const dir = r.filePaths[0]
+      if (r.canceled || !dir) return { ok: false }
+      const folder = accountChoice(dir, folderRules(), list.servers)
+      return folder ? { ok: true, folder } : { ok: false, error: NO_LOGIN }
+    } finally {
+      pickingFolder = false
+    }
+  })
   ipcMain.handle('pages:add', (e, raw: unknown) => {
     if (!fromManager(e)) return NOT_ALLOWED
     if (syncDesktop?.isOpen()) return SYNC_RUNNING
-    const c = parseServerChoice(raw, { allowLoopbackHttp: allowLoopbackHttp() })
-    if (!c || c.kind === 'profile') {
-      // a profile cannot be added yet: nothing starts its server
-      const local = typeof raw === 'object' && raw !== null && (raw as { kind?: unknown }).kind === 'local'
-      return { ok: false, error: local ? 'Enter a port from 1024 to 65535.' : 'Enter the server address as https://host, with no path.' }
+    let c: ServerChoice | null
+    let label: string | undefined
+    if (typeof raw === 'object' && raw !== null && (raw as { kind?: unknown }).kind === 'profile') {
+      if (inWsl) return { ok: false, error: PROFILE_IN_WSL }
+      // The page is not trusted: the folder and its login are checked again here.
+      const req = profileRequest(raw, folderRules(), list.servers)
+      if ('error' in req) return { ok: false, error: req.error }
+      c = req.choice
+      label = req.label
+    } else {
+      c = parseServerChoice(raw, { allowLoopbackHttp: allowLoopbackHttp() })
+      if (!c || c.kind === 'profile') {
+        const local = typeof raw === 'object' && raw !== null && (raw as { kind?: unknown }).kind === 'local'
+        return { ok: false, error: local ? 'Enter a port from 1024 to 65535.' : 'Enter the server address as https://host, with no path.' }
+      }
     }
-    const next = addServer(list, c, rules())
+    // A profile on the default folder becomes the Local entry (addServer).
+    const next = addServer(list, c, { ...rules(), label })
     if ('error' in next) return { ok: false, error: next.error }
     for (const r of applyList(next)) {
       void connectView(r)
