@@ -79,12 +79,14 @@ import {
   planViews,
   removeServer,
   renameServer,
+  runsHere,
   saveLastTheme,
   saveServerList,
   selectServer,
   serverOrigin,
   setLocalPort,
   setServerUrl,
+  type ListRules,
   type ServerEntry,
   type ServerList
 } from './servers'
@@ -314,6 +316,8 @@ function applyAutostart(on: boolean): void {
 
 const allowLoopbackHttp = (): boolean => !app.isPackaged
 const inWsl = localRunsInWsl()
+// The default Claude folder is the Local server's account; a profile must not repeat it.
+const rules = (): ListRules => ({ defaultClaudeDir: process.env['CLAUDE_CONFIG_DIR'] || join(app.getPath('home'), '.claude') })
 const serverFile = (): string => join(app.getPath('userData'), 'server.json')
 const serverEntry = (): string =>
   app.isPackaged
@@ -752,7 +756,7 @@ function makeView(entry: ServerEntry): ViewRec {
   const handle = createServerView({
     id: entry.id,
     origin,
-    mode: entry.kind,
+    mode: runsHere(entry) ? 'local' : 'vps',
     preload: preloadFile(),
     window: () => shell?.win ?? null,
     zoom: () => zoom,
@@ -929,6 +933,7 @@ function showViewError(r: ViewRec, error: ViewError): void {
 
 async function connectView(r: ViewRec, reportFailure = false): Promise<void> {
   if (exiting || r.removing) return
+  if (r.entry.kind === 'profile') return // nothing starts a profile's server yet
   if (updateHold && r.entry.kind === 'local') {
     updateHold.startLocal = true // an app update needs it stopped: it connects if that ends without a restart
     return
@@ -1227,11 +1232,12 @@ function registerIpc(): void {
     if (!fromManager(e)) return NOT_ALLOWED
     if (syncDesktop?.isOpen()) return SYNC_RUNNING
     const c = parseServerChoice(raw, { allowLoopbackHttp: allowLoopbackHttp() })
-    if (!c) {
+    if (!c || c.kind === 'profile') {
+      // a profile cannot be added yet: nothing starts its server
       const local = typeof raw === 'object' && raw !== null && (raw as { kind?: unknown }).kind === 'local'
       return { ok: false, error: local ? 'Enter a port from 1024 to 65535.' : 'Enter the server address as https://host, with no path.' }
     }
-    const next = addServer(list, c)
+    const next = addServer(list, c, rules())
     if ('error' in next) return { ok: false, error: next.error }
     for (const r of applyList(next)) {
       void connectView(r)
@@ -1525,7 +1531,7 @@ function registerIpc(): void {
   // asks for a chat: that server's view is selected, the main window comes forward and the chat opens there.
   ipcMain.on('mission:open', (e) => {
     const r = fromAppMain(e)
-    if (r) mission?.open(r.handle.origin, r.entry.kind)
+    if (r) mission?.open(r.handle.origin, runsHere(r.entry) ? 'local' : 'vps')
   })
   ipcMain.on('mission:openChat', (e, raw: unknown) => {
     const origin = mission?.senderOrigin(e) ?? null
@@ -1752,7 +1758,7 @@ async function start(): Promise<void> {
   createTray()
   live.setSetting(prefs.liveListening) // starts only once home is connected and its page reports wake support
   zoom = loadZoom(zoomFile())
-  list = loadServerList(serverFile(), { allowLoopbackHttp: allowLoopbackHttp() })
+  list = loadServerList(serverFile(), { allowLoopbackHttp: allowLoopbackHttp(), ...rules() })
   // A v1 file reads with fresh random ids each time until it is written back as v2.
   if (list.servers.length > 0) saveList()
   // First run, or `--switch-server`: the manager needs the user, so a login start shows the window for it.

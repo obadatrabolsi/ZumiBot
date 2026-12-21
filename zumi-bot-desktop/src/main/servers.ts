@@ -1,11 +1,30 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
+import { basename, isAbsolute, posix, win32 } from 'node:path'
 import { isThemePref, type ThemePref } from '@zumibot/shared/types'
 
 // Fixed so webhook URLs survive restarts.
 export const DEFAULT_LOCAL_PORT = 4318
 
-export type ServerChoice = { kind: 'local'; port: number } | { kind: 'vps'; url: string }
+export type ServerChoice =
+  | { kind: 'local'; port: number }
+  | { kind: 'profile'; port: number; claudeDir: string }
+  | { kind: 'vps'; url: string }
+
+/** The kinds that run a server on this computer: `local` on the default Claude folder, `profile` on another. */
+export const runsHere = <T extends ServerChoice>(c: T): c is Extract<T, { kind: 'local' | 'profile' }> =>
+  c.kind === 'local' || c.kind === 'profile'
+
+const CLAUDE_DIR_MAX = 1024
+
+/** The same folder written two ways gives one id: resolved, no trailing separator, lower-cased where the platform ignores case. */
+export function claudeFolderId(dir: string, platform: NodeJS.Platform = process.platform): string {
+  const p = platform === 'win32' ? win32 : posix
+  const r = p.resolve(dir) // already drops a trailing separator, except on a root
+  return platform === 'win32' ? r.toLowerCase() : r
+}
+
+export type ListRules = { defaultClaudeDir: string; platform?: NodeJS.Platform }
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost'])
 
@@ -19,7 +38,14 @@ type ParseOptions = { allowLoopbackHttp?: boolean }
 /** A vps url is a bare origin: https, or http on loopback when allowLoopbackHttp (unpackaged dev only). */
 export function parseServerChoice(raw: unknown, o: ParseOptions = {}): ServerChoice | null {
   if (!raw || typeof raw !== 'object') return null
-  const { kind, url, port } = raw as { kind?: unknown; url?: unknown; port?: unknown }
+  const { kind, url, port, claudeDir } = raw as { kind?: unknown; url?: unknown; port?: unknown; claudeDir?: unknown }
+  if (kind === 'profile') {
+    const okPort = typeof port === 'number' && Number.isInteger(port) && port >= 1024 && port <= 65535
+    const okDir =
+      typeof claudeDir === 'string' && claudeDir.length <= CLAUDE_DIR_MAX && !claudeDir.includes('\0') && isAbsolute(claudeDir)
+    // No default port: the default one belongs to the Local server.
+    return okPort && okDir ? { kind: 'profile', port, claudeDir } : null
+  }
   if (kind === 'local') {
     if (port === undefined) return { kind: 'local', port: DEFAULT_LOCAL_PORT }
     return typeof port === 'number' && Number.isInteger(port) && port >= 1024 && port <= 65535 ? { kind: 'local', port } : null
@@ -67,13 +93,16 @@ const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/
 
 export const newServerId = (): string => randomBytes(4).toString('hex')
 
+export type HereEntry = Extract<ServerEntry, { kind: 'local' | 'profile' }>
+
 export function serverOrigin(e: ServerChoice): string {
-  return e.kind === 'local' ? `http://127.0.0.1:${e.port}` : e.url
+  return runsHere(e) ? `http://127.0.0.1:${e.port}` : e.url
 }
 
-/** "This PC" for Local; a vps host's first label (`zumibot-mac.tail73f97a.ts.net` -> `zumibot-mac`), whole for an IP. */
+/** "This PC" for Local; a profile's folder name without `.claude-`; a vps host's first label (`zumibot-mac.tail73f97a.ts.net` -> `zumibot-mac`), whole for an IP. */
 export function defaultLabel(c: ServerChoice): string {
   if (c.kind === 'local') return 'This PC'
+  if (c.kind === 'profile') return basename(c.claudeDir).replace(/^\.claude-|^\./, '').slice(0, LABEL_MAX).trim() || 'Profile'
   const host = new URL(c.url).hostname
   const label = IPV4_RE.test(host) || host.startsWith('[') ? host : (host.split('.')[0] ?? host)
   return label.slice(0, LABEL_MAX)
@@ -86,11 +115,11 @@ const cleanLabel = (raw: unknown, c: ServerChoice): string => {
 }
 
 /** Never throws: a v1 file becomes one entry, a v2 file loses entries that break the list rules. */
-export function loadServerList(file: string, o: ParseOptions = {}): ServerList {
+export function loadServerList(file: string, o: ParseOptions & ListRules): ServerList {
   const raw = readRaw(file)
   if (raw['v'] !== 2 || !Array.isArray(raw['servers'])) {
     const c = parseServerChoice(raw, o)
-    if (!c) return { servers: [], selected: null }
+    if (!c || c.kind === 'profile') return { servers: [], selected: null } // v1 never had profiles
     const id = newServerId() // not stable until the first save
     return { servers: [{ id, label: defaultLabel(c), ...c }], selected: id }
   }
@@ -98,12 +127,18 @@ export function loadServerList(file: string, o: ParseOptions = {}): ServerList {
   const ids = new Set<string>()
   const origins = new Set<string>()
   let hasLocal = false
+  const folders = new Set([claudeFolderId(o.defaultClaudeDir, o.platform)]) // the default folder is the Local server's, kept or not
   for (const item of raw['servers'] as unknown[]) {
     if (servers.length >= MAX_SERVERS) break
     const c = parseServerChoice(item, o)
     const { id, label } = (item && typeof item === 'object' ? item : {}) as { id?: unknown; label?: unknown }
     if (!c || typeof id !== 'string' || !ID_RE.test(id) || ids.has(id)) continue
     if ((c.kind === 'local' && hasLocal) || origins.has(serverOrigin(c))) continue
+    if (c.kind === 'profile') {
+      const f = claudeFolderId(c.claudeDir, o.platform)
+      if (folders.has(f)) continue
+      folders.add(f)
+    }
     ids.add(id)
     origins.add(serverOrigin(c))
     hasLocal ||= c.kind === 'local'
@@ -120,13 +155,26 @@ export function saveServerList(file: string, list: ServerList): void {
   writeRaw(file, next)
 }
 
-export function addServer(list: ServerList, c: ServerChoice, id?: string): ServerList | { error: string } {
+export function addServer(
+  list: ServerList,
+  choice: ServerChoice,
+  o: ListRules & { label?: string; id?: string }
+): ServerList | { error: string } {
+  const folder = (dir: string): string => claudeFolderId(dir, o.platform)
+  // A profile on the default folder is the default server.
+  const c: ServerChoice =
+    choice.kind === 'profile' && folder(choice.claudeDir) === folder(o.defaultClaudeDir) ? { kind: 'local', port: choice.port } : choice
   if (c.kind === 'local' && list.servers.some((s) => s.kind === 'local')) return { error: 'Only one Local server can be added.' }
+  if (c.kind === 'profile') {
+    const f = folder(c.claudeDir)
+    const holder = list.servers.find((s) => (s.kind === 'profile' ? folder(s.claudeDir) === f : false))
+    if (holder) return { error: `That Claude account folder is already used by ${holder.label}.` }
+  }
   if (list.servers.length >= MAX_SERVERS) return { error: `At most ${MAX_SERVERS} servers.` }
   if (list.servers.some((s) => serverOrigin(s) === serverOrigin(c))) return { error: 'That server is already in the list.' }
-  let nid = id ?? newServerId()
-  while (!id && list.servers.some((s) => s.id === nid)) nid = newServerId()
-  return { servers: [...list.servers, { id: nid, label: defaultLabel(c), ...c }], selected: list.selected ?? nid }
+  let nid = o.id ?? newServerId()
+  while (!o.id && list.servers.some((s) => s.id === nid)) nid = newServerId()
+  return { servers: [...list.servers, { id: nid, label: cleanLabel(o.label, c), ...c }], selected: list.selected ?? nid }
 }
 
 /** A hosted server at another address, keeping its id and place; a name still on its old default follows the new address. */
@@ -142,13 +190,13 @@ export function setServerUrl(list: ServerList, id: string, url: string): ServerL
   }
 }
 
-/** The Local server on another port; it keeps its id, name and place, so it stays home if it was. */
+/** A server on this computer (Local or a profile) on another port; it keeps its id, name and place, so it stays home if it was. */
 export function setLocalPort(list: ServerList, id: string, port: number): ServerList | { error: string } {
   const s = list.servers.find((x) => x.id === id)
-  if (s?.kind !== 'local') return { error: 'Only the server on this computer has a port.' }
+  if (!s || !runsHere(s)) return { error: 'Only the server on this computer has a port.' }
   if (list.servers.some((x) => x.id !== id && serverOrigin(x) === serverOrigin({ kind: 'local', port })))
     return { error: 'That server is already in the list.' }
-  return { ...list, servers: list.servers.map((x) => (x.id === id && x.kind === 'local' ? { ...x, port } : x)) }
+  return { ...list, servers: list.servers.map((x) => (x.id === id && runsHere(x) ? { ...x, port } : x)) }
 }
 
 export function removeServer(list: ServerList, id: string): ServerList {
@@ -181,13 +229,21 @@ export interface ManagerRow {
   label: string
   origin: string
   kind: ServerChoice['kind']
+  claudeDir: string | null // a profile's account folder
   home: boolean
 }
 
 /** What the server manager lists; the first server is home. */
 export function managerRows(list: ServerList): { servers: ManagerRow[]; selected: string | null } {
   return {
-    servers: list.servers.map((s, i) => ({ id: s.id, label: s.label, origin: serverOrigin(s), kind: s.kind, home: i === 0 })),
+    servers: list.servers.map((s, i) => ({
+      id: s.id,
+      label: s.label,
+      origin: serverOrigin(s),
+      kind: s.kind,
+      claudeDir: s.kind === 'profile' ? s.claudeDir : null,
+      home: i === 0
+    })),
     selected: list.selected
   }
 }

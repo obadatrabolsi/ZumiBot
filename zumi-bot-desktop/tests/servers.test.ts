@@ -1,9 +1,10 @@
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   addServer,
+  claudeFolderId,
   defaultLabel,
   loadLastTheme,
   loadServerList,
@@ -25,6 +26,10 @@ import {
   type ServerEntry,
   type ServerList
 } from '../src/main/servers'
+
+const D = join(tmpdir(), 'home', '.claude')
+const W = join(tmpdir(), 'home', '.claude-work')
+const rules = { defaultClaudeDir: D }
 
 describe('parseServerChoice', () => {
   it("accepts {kind:'vps', url:'https://zumibot-server.mhdaljuboori.me'}", () => {
@@ -114,14 +119,14 @@ describe('server.json', () => {
     expect(loadLastTheme(file)).toBe('dark')
     saveServerList(file, { ...pc, selected: null })
     expect(loadLastTheme(file)).toBe('dark')
-    expect(loadServerList(file).servers).toEqual(pc.servers)
+    expect(loadServerList(file, rules).servers).toEqual(pc.servers)
     writeFileSync(file, JSON.stringify({ kind: 'local', lastTheme: 'neon' }))
     expect(loadLastTheme(file)).toBeNull()
   })
 
   it('saving a theme before any server does not invent one', () => {
     saveLastTheme(file, 'light')
-    expect(loadServerList(file)).toEqual({ servers: [], selected: null })
+    expect(loadServerList(file, rules)).toEqual({ servers: [], selected: null })
     expect(loadLastTheme(file)).toBe('light')
   })
 })
@@ -141,7 +146,7 @@ describe('server list v2', () => {
 
   it('reads a v1 local file as a one-server list', () => {
     writeFileSync(file, JSON.stringify({ kind: 'local', port: 5000, lastTheme: 'dark' }))
-    const l = loadServerList(file)
+    const l = loadServerList(file, rules)
     expect(l.servers).toEqual([{ id: expect.stringMatching(ID), label: 'This PC', kind: 'local', port: 5000 }])
     expect(l.selected).toBe(l.servers[0]?.id)
     expect(loadLastTheme(file)).toBe('dark')
@@ -149,7 +154,7 @@ describe('server list v2', () => {
 
   it("reads a v1 vps file with the host's first label", () => {
     writeFileSync(file, JSON.stringify({ kind: 'vps', url: 'https://zumibot-mac.tail73f97a.ts.net' }))
-    expect(loadServerList(file).servers[0]).toMatchObject({
+    expect(loadServerList(file, rules).servers[0]).toMatchObject({
       label: 'zumibot-mac',
       kind: 'vps',
       url: 'https://zumibot-mac.tail73f97a.ts.net'
@@ -158,10 +163,10 @@ describe('server list v2', () => {
   })
 
   it('reads a missing or broken file as empty', () => {
-    expect(loadServerList(file)).toEqual({ servers: [], selected: null })
+    expect(loadServerList(file, rules)).toEqual({ servers: [], selected: null })
     for (const body of ['{nope', '[]', 'null', '{"v":2,"servers":"x"}', '{"v":2,"servers":[null,5,"x"]}']) {
       writeFileSync(file, body)
-      expect(loadServerList(file)).toEqual({ servers: [], selected: null })
+      expect(loadServerList(file, rules)).toEqual({ servers: [], selected: null })
     }
   })
 
@@ -169,7 +174,7 @@ describe('server list v2', () => {
     saveLastTheme(file, 'dark')
     const l: ServerList = { servers: [{ id: 'aaaaaaaa', label: 'PC', kind: 'local', port: 4318 }, vps(1)], selected: 'id1' }
     saveServerList(file, l)
-    expect(loadServerList(file)).toEqual(l)
+    expect(loadServerList(file, rules)).toEqual(l)
     expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ v: 2, lastTheme: 'dark' })
     expect(loadLastTheme(file)).toBe('dark')
     if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600)
@@ -196,7 +201,7 @@ describe('server list v2', () => {
         selected: 'gone'
       })
     )
-    const l = loadServerList(file)
+    const l = loadServerList(file, rules)
     expect(l.servers).toHaveLength(9) // the tenth valid entry is cut
     expect(l.servers.map((s) => s.id).slice(0, 3)).toEqual(['a1', 'e1', 'e2'])
     expect(l.servers[1]?.label).toBe('empty')
@@ -231,15 +236,15 @@ describe('server list v2', () => {
 
   it('addServer enforces the list rules', () => {
     const base = list({ id: 'l1', label: 'PC', kind: 'local', port: 4318 }, vps(1))
-    expect(addServer(base, { kind: 'local', port: 5000 })).toEqual({ error: 'Only one Local server can be added.' })
-    expect(addServer(base, { kind: 'vps', url: 'https://s1.example.com' })).toEqual({ error: 'That server is already in the list.' })
+    expect(addServer(base, { kind: 'local', port: 5000 }, rules)).toEqual({ error: 'Only one Local server can be added.' })
+    expect(addServer(base, { kind: 'vps', url: 'https://s1.example.com' }, rules)).toEqual({ error: 'That server is already in the list.' })
     const full = list(...Array.from({ length: 9 }, (_, i) => vps(i)))
-    expect(addServer(full, { kind: 'vps', url: 'https://new.example.com' })).toEqual({ error: 'At most 9 servers.' })
-    const ok = addServer(base, { kind: 'vps', url: 'https://zumibot-mac.tail73f97a.ts.net' }, 'newid') as ServerList
+    expect(addServer(full, { kind: 'vps', url: 'https://new.example.com' }, rules)).toEqual({ error: 'At most 9 servers.' })
+    const ok = addServer(base, { kind: 'vps', url: 'https://zumibot-mac.tail73f97a.ts.net' }, { ...rules, id: 'newid' }) as ServerList
     expect(ok.servers[2]).toEqual({ id: 'newid', label: 'zumibot-mac', kind: 'vps', url: 'https://zumibot-mac.tail73f97a.ts.net' })
     expect(ok.selected).toBe('l1')
     expect(base.servers).toHaveLength(2) // input untouched
-    const first = addServer({ servers: [], selected: null }, { kind: 'local', port: 4318 }) as ServerList
+    const first = addServer({ servers: [], selected: null }, { kind: 'local', port: 4318 }, rules) as ServerList
     expect(first.servers[0]?.id).toMatch(ID)
     expect(first.selected).toBe(first.servers[0]?.id)
   })
@@ -282,8 +287,8 @@ describe('server list v2', () => {
 
   it('loopback http is kept only when allowed', () => {
     saveServerList(file, { servers: [{ id: 'dev', label: 'Dev', kind: 'vps', url: 'http://127.0.0.1:8080' }], selected: 'dev' })
-    expect(loadServerList(file).servers).toEqual([])
-    expect(loadServerList(file, { allowLoopbackHttp: true }).servers).toHaveLength(1)
+    expect(loadServerList(file, rules).servers).toEqual([])
+    expect(loadServerList(file, { ...rules, allowLoopbackHttp: true }).servers).toHaveLength(1)
   })
 })
 
@@ -299,8 +304,8 @@ describe('server manager calls', () => {
   it('lists every server with its origin, home on the first only', () => {
     expect(managerRows(two)).toEqual({
       servers: [
-        { id: 'aaaaaaaa', label: 'This PC', origin: 'http://127.0.0.1:4318', kind: 'local', home: true },
-        { id: 'bbbbbbbb', label: 'Mac', origin: 'https://zumibot-mac.example.net', kind: 'vps', home: false }
+        { id: 'aaaaaaaa', label: 'This PC', origin: 'http://127.0.0.1:4318', kind: 'local', claudeDir: null, home: true },
+        { id: 'bbbbbbbb', label: 'Mac', origin: 'https://zumibot-mac.example.net', kind: 'vps', claudeDir: null, home: false }
       ],
       selected: 'bbbbbbbb'
     })
@@ -330,5 +335,102 @@ describe('server manager calls', () => {
     expect(planViews(['aaaaaaaa'], two.servers)).toEqual({ add: ['bbbbbbbb'], drop: [] })
     expect(planViews(['aaaaaaaa', 'bbbbbbbb'], removeServer(two, 'aaaaaaaa').servers)).toEqual({ add: [], drop: ['aaaaaaaa'] })
     expect(planViews(['bbbbbbbb'], [])).toEqual({ add: [], drop: ['bbbbbbbb'] })
+  })
+})
+
+describe('profiles', () => {
+  let dir: string
+  let file: string
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'cb-servers-'))
+    file = join(dir, 'server.json')
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  const twoHere = (): ServerList => {
+    const one = addServer({ servers: [], selected: null }, { kind: 'local', port: 4441 }, rules) as ServerList
+    return addServer(one, { kind: 'profile', port: 4442, claudeDir: W }, { ...rules, label: 'Workiom' }) as ServerList
+  }
+
+  it('parses a profile and rejects a bad one', () => {
+    expect(parseServerChoice({ kind: 'profile', port: 4442, claudeDir: W })).toEqual({ kind: 'profile', port: 4442, claudeDir: W })
+    for (const bad of [{ port: 4442 }, { port: 4442, claudeDir: 'relative/dir' }, { port: 80, claudeDir: W }, { port: 4442, claudeDir: 7 }])
+      expect(parseServerChoice({ kind: 'profile', ...bad })).toBeNull()
+    expect(parseServerChoice({ kind: 'profile', claudeDir: W })).toBeNull() // no default port: that one is Local's
+    expect(parseServerChoice({ kind: 'profile', port: 4442, claudeDir: W + '\0x' })).toBeNull()
+    expect(parseServerChoice({ kind: 'profile', port: 4442, claudeDir: join(tmpdir(), 'x'.repeat(1100)) })).toBeNull()
+  })
+
+  it('adds a profile beside the default server', () => {
+    const one = addServer({ servers: [], selected: null }, { kind: 'local', port: 4441 }, rules) as ServerList
+    const two = addServer(one, { kind: 'profile', port: 4442, claudeDir: W }, { ...rules, label: 'Workiom' }) as ServerList
+    expect(two.servers.map((s) => [s.kind, s.label])).toEqual([
+      ['local', 'This PC'],
+      ['profile', 'Workiom']
+    ])
+  })
+
+  it('refuses a second profile on the same folder, however it is written', () => {
+    const l = addServer({ servers: [], selected: null }, { kind: 'profile', port: 4442, claudeDir: W }, rules) as ServerList
+    expect(l.servers[0]!.label).toBe('work') // no name given: the folder's, without `.claude-`
+    expect(addServer(l, { kind: 'profile', port: 4443, claudeDir: W + sep }, rules)).toEqual({
+      error: 'That Claude account folder is already used by work.'
+    })
+    expect(addServer(l, { kind: 'profile', port: 4443, claudeDir: join(W, '..', '.claude-work') }, rules)).toHaveProperty('error')
+  })
+
+  it('treats case as the platform does', () => {
+    expect(claudeFolderId('C:\\Users\\X\\.Claude-Work', 'win32')).toBe(claudeFolderId('c:\\users\\x\\.claude-work\\', 'win32'))
+    expect(claudeFolderId('/home/x/.Claude-Work', 'linux')).not.toBe(claudeFolderId('/home/x/.claude-work', 'linux'))
+    expect(claudeFolderId('/home/x/.claude-work/', 'linux')).toBe(claudeFolderId('/home/x/.claude-work', 'linux'))
+    expect(claudeFolderId('C:\\', 'win32')).toBe('c:\\') // a root keeps its separator
+    expect(claudeFolderId('/', 'linux')).toBe('/')
+  })
+
+  it('turns the default folder into the default server', () => {
+    const l = addServer({ servers: [], selected: null }, { kind: 'profile', port: 4441, claudeDir: D }, rules) as ServerList
+    expect(l.servers[0]).toMatchObject({ kind: 'local', port: 4441 })
+    expect(l.servers[0]).not.toHaveProperty('claudeDir')
+    expect(addServer(l, { kind: 'profile', port: 4442, claudeDir: D }, rules)).toEqual({ error: 'Only one Local server can be added.' })
+  })
+
+  it('refuses a port another server here uses', () => {
+    const l = addServer(
+      addServer({ servers: [], selected: null }, { kind: 'local', port: 4441 }, rules) as ServerList,
+      { kind: 'profile', port: 4442, claudeDir: W },
+      rules
+    ) as ServerList
+    expect(setLocalPort(l, l.servers[1]!.id, 4441)).toEqual({ error: 'That server is already in the list.' })
+    const moved = setLocalPort(l, l.servers[1]!.id, 4450) as ServerList
+    expect(moved.servers[1]).toMatchObject({ kind: 'profile', port: 4450, claudeDir: W })
+    expect(serverOrigin(moved.servers[1]!)).toBe('http://127.0.0.1:4450')
+  })
+
+  it('saves a profile under its own kind, and loads it back', () => {
+    const l = twoHere()
+    saveServerList(file, l)
+    const saved = JSON.parse(readFileSync(file, 'utf8')) as { servers: Array<{ kind: string; claudeDir?: string }> }
+    expect(saved.servers[1]!.kind).toBe('profile')
+    expect(saved.servers[1]!.claudeDir).toBe(W)
+    expect(loadServerList(file, rules)).toEqual(l)
+  })
+
+  it('drops a loaded profile that repeats a folder or names the default one', () => {
+    const p = (id: string, port: number, claudeDir: string) => ({ id, label: id, kind: 'profile', port, claudeDir })
+    writeFileSync(file, JSON.stringify({ v: 2, servers: [p('w1', 4442, W), p('w2', 4443, W + sep), p('d1', 4444, D)], selected: 'w1' }))
+    const l = loadServerList(file, rules)
+    expect(l.servers).toEqual([{ id: 'w1', label: 'w1', kind: 'profile', port: 4442, claudeDir: W }])
+  })
+
+  it('gives a row its folder', () => {
+    const rows = managerRows(twoHere()).servers
+    expect(rows[1]).toMatchObject({ kind: 'profile', claudeDir: W, label: 'Workiom', origin: 'http://127.0.0.1:4442' })
+    expect(rows[0]!.claudeDir).toBeNull()
+  })
+
+  it('names a profile after its folder, and falls back when nothing is left', () => {
+    expect(defaultLabel({ kind: 'profile', port: 4442, claudeDir: join(tmpdir(), '.claude-' + 'x'.repeat(40)) })).toBe('x'.repeat(24))
+    expect(defaultLabel({ kind: 'profile', port: 4442, claudeDir: join(tmpdir(), '.work') })).toBe('work')
+    expect(defaultLabel({ kind: 'profile', port: 4442, claudeDir: join(tmpdir(), '.claude-') })).toBe('Profile')
   })
 })
