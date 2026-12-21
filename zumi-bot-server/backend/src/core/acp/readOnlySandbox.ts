@@ -98,6 +98,10 @@ const words = (r: SandboxRun): string[] => {
 function stateFolders(r: SandboxRun, home: string, fs: SandboxFs): string[] {
   const own = words(r)
   const is = (name: string) => own.some((w) => name === w || name.startsWith(`${w}-`) || name.startsWith(`${w}.`))
+  // A moved Claude folder is added below by its path. The other ~/.claude* stay shut: on a ZumiBot profile they are
+  // other accounts' folders, with their logins.
+  const claudeMoved = isAbsolute(r.env['CLAUDE_CONFIG_DIR'] ?? '')
+  const homeIs = (name: string) => is(name) && !(claudeMoved && /^claude(?:[-.]|$)/.test(name))
   const xdg = (name: string, usual: string) => (r.env[name] && isAbsolute(r.env[name]!) ? r.env[name]! : join(home, usual))
   const parents = [
     xdg('XDG_CONFIG_HOME', '.config'),
@@ -110,7 +114,7 @@ function stateFolders(r: SandboxRun, home: string, fs: SandboxFs): string[] {
   const found = [
     ...fs
       .dirs(home)
-      .filter((n) => n.startsWith('.') && is(n.slice(1).toLowerCase()))
+      .filter((n) => n.startsWith('.') && homeIs(n.slice(1).toLowerCase()))
       .map((n) => join(home, n)),
     ...parents.flatMap((p) =>
       fs
@@ -121,7 +125,7 @@ function stateFolders(r: SandboxRun, home: string, fs: SandboxFs): string[] {
     ...MOVED.map((n) => r.env[n]).filter((p): p is string => p !== undefined && isAbsolute(p))
   ]
   // A moved folder is already in `found` and holds its own .claude.json.
-  if (own.includes('claude') && !isAbsolute(r.env['CLAUDE_CONFIG_DIR'] ?? '')) found.push(join(home, '.claude.json'))
+  if (own.includes('claude') && !claudeMoved) found.push(join(home, '.claude.json'))
   if (found.length === 0)
     return [
       ...fs

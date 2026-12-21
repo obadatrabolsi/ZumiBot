@@ -50,11 +50,10 @@ import { launchEnv, profileDataDir, updatesDirOf } from './localProfile'
 import {
   accountChoice,
   accountChoices,
+  folderRefusal,
+  formPorts,
   managerView,
-  nextPort,
-  NO_LOGIN,
   profileRequest,
-  usedPorts,
   type FolderRules
 } from './claudeAccounts'
 import {
@@ -83,6 +82,7 @@ import { captureSources, createScreenPicker, ownWindows } from './screenPicker'
 import { forgetBuild, pickServer, pruneBuilds } from './serverPick'
 import {
   addServer,
+  defaultFolderClash,
   knownServer,
   loadLastTheme,
   loadServerList,
@@ -519,6 +519,9 @@ async function launchLocal(id: string): Promise<LocalServer> {
   if (!entry || !runsHere(entry)) throw new Error('Unknown server.')
   if (entry.kind === 'profile') {
     if (inWsl) throw new LocalRefusal(PROFILE_IN_WSL)
+    // Never two servers on one folder: kept in the list, but not started while its folder is the default one.
+    const clash = defaultFolderClash(entry, rules())
+    if (clash) throw new LocalRefusal(clash)
     // Gone, a file or unreadable: never created here, the CLI would make an empty folder and run signed out.
     if (!readableFolder(entry.claudeDir)) throw new LocalRefusal(missingFolderError(entry.label, entry.claudeDir))
   }
@@ -1035,7 +1038,7 @@ let removingHere = false // one removal at a time, as one manager row asks at a 
  * where a removed profile's chats stay.
  */
 async function removeHere(id: string): Promise<{ removed: boolean; error?: string; kept?: string }> {
-  if (removingHere) return { removed: false }
+  if (removingHere) return { removed: false, error: 'Another server is being removed. Try again when it is done.' }
   const rec = (): ViewRec | null => {
     const r = recById(id)
     return r && runsHere(r.entry) ? r : null
@@ -1303,7 +1306,7 @@ function registerIpc(): void {
     if (!fromManager(e)) return null
     return {
       folders: inWsl ? [] : accountChoices(folderRules(), list.servers),
-      port: nextPort(usedPorts(list)),
+      ...formPorts(list), // the default folder gets its old port back while it is free
       wsl: inWsl
     }
   })
@@ -1318,7 +1321,7 @@ function registerIpc(): void {
       const dir = r.filePaths[0]
       if (r.canceled || !dir) return { ok: false }
       const folder = accountChoice(dir, folderRules(), list.servers)
-      return folder ? { ok: true, folder } : { ok: false, error: NO_LOGIN }
+      return folder ? { ok: true, folder } : { ok: false, error: folderRefusal(dir, folderRules()) }
     } finally {
       pickingFolder = false
     }

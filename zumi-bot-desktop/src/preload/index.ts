@@ -91,10 +91,14 @@ if (location.protocol === 'file:' && arg('sync-page') === '1') {
       }[]
       selected: string | null
     }> => ipcRenderer.invoke('pages:servers'),
-    accounts: (): Promise<{ folders: AccountFolderChoice[]; port: number; wsl: boolean } | null> => ipcRenderer.invoke('pages:accounts'),
+    // `defaultPort`: the default folder's old port while no server holds it.
+    accounts: (): Promise<{ folders: AccountFolderChoice[]; port: number; defaultPort: number | null; wsl: boolean } | null> =>
+      ipcRenderer.invoke('pages:accounts'),
     pickFolder: (): Promise<{ ok: boolean; folder?: AccountFolderChoice; error?: string }> => ipcRenderer.invoke('pages:pickFolder'),
     addServer: (choice: unknown): Result => ipcRenderer.invoke('pages:add', choice),
-    removeServer: (id: string): Result => ipcRenderer.invoke('pages:remove', String(id)),
+    // `kept`: where a removed profile's chats stay.
+    removeServer: (id: string): Promise<{ ok: boolean; error?: string; kept?: string }> =>
+      ipcRenderer.invoke('pages:remove', String(id)),
     renameServer: (id: string, label: string): Result => ipcRenderer.invoke('pages:rename', String(id), String(label)),
     moveServer: (id: string, to: number): Result => ipcRenderer.invoke('pages:move', String(id), to),
     closeManager: (): void => ipcRenderer.send('pages:closeManager'),

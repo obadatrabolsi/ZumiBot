@@ -127,7 +127,9 @@ export function loadServerList(file: string, o: ParseOptions & ListRules): Serve
   const ids = new Set<string>()
   const origins = new Set<string>()
   let hasLocal = false
-  const folders = new Set([claudeFolderId(o.defaultClaudeDir, o.platform)]) // the default folder is the Local server's, kept or not
+  // A profile on today's default folder stays (CLAUDE_CONFIG_DIR may point at it for one run only); it refuses to start
+  // instead (defaultFolderClash), so a start-up save never loses it.
+  const folders = new Set<string>()
   for (const item of raw['servers'] as unknown[]) {
     if (servers.length >= MAX_SERVERS) break
     const c = parseServerChoice(item, o)
@@ -146,6 +148,12 @@ export function loadServerList(file: string, o: ParseOptions & ListRules): Serve
   }
   const sel = raw['selected']
   return { servers, selected: typeof sel === 'string' && ids.has(sel) ? sel : (servers[0]?.id ?? null) }
+}
+
+/** Why a profile may not start: its folder is the default one, which the Local server runs on. Null when it may. */
+export function defaultFolderClash(e: ServerEntry, o: ListRules): string | null {
+  if (e.kind !== 'profile' || claudeFolderId(e.claudeDir, o.platform) !== claudeFolderId(o.defaultClaudeDir, o.platform)) return null
+  return `The Claude account folder for ${e.label} is this computer's default one, which the Local server uses. Start ZumiBot without CLAUDE_CONFIG_DIR set to it, or remove ${e.label}.`
 }
 
 export function saveServerList(file: string, list: ServerList): void {

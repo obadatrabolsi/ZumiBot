@@ -96,6 +96,14 @@ const applyName = () => {
   profileName.value = next.value
   autoName = next.auto
 }
+// The free ports as last read; the port follows the chosen folder until the user types one.
+let ports = null
+const applyPort = () => {
+  if (!ports || portEdited) return
+  port.value = String(pf.portFor(chosenFolder(), { ...ports, wsl }))
+  portValue.textContent = port.value
+}
+document.getElementById('account-hint').textContent = pf.SIGN_IN_HINT
 
 // One folder: a native radio, so Tab enters the list once, arrows move the choice and skip a used folder.
 function folderRow(f, i) {
@@ -172,6 +180,7 @@ function renderFolders() {
 accountList.addEventListener('change', () => {
   pickError.textContent = ''
   applyName()
+  applyPort()
 })
 
 // Browse: the shell's folder dialog, then that folder's login by the list's own rule.
@@ -196,6 +205,7 @@ browse.addEventListener('click', async () => {
     ;(listed ?? otherInput).checked = true
     showPicked()
     applyName()
+    applyPort()
     clearError()
   } finally {
     picking = false
@@ -348,11 +358,9 @@ function row(s, i, count) {
 function applyAccounts(acc) {
   wsl = acc?.wsl === true
   folders = acc?.folders ?? []
-  if (acc && !portEdited) {
-    port.value = String(acc.port)
-    portValue.textContent = port.value
-  }
+  if (acc) ports = { port: acc.port, defaultPort: acc.defaultPort ?? null }
   renderFolders()
+  applyPort() // after the redraw: the check may have moved to another folder
 }
 // Back from signing in with claude in a terminal: read the folders again, so no "try again" needs a reopen.
 window.addEventListener('focus', () => {

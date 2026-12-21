@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   addServer,
   claudeFolderId,
+  defaultFolderClash,
   defaultLabel,
   loadLastTheme,
   loadServerList,
@@ -415,11 +416,29 @@ describe('profiles', () => {
     expect(loadServerList(file, rules)).toEqual(l)
   })
 
-  it('drops a loaded profile that repeats a folder or names the default one', () => {
+  it('drops a loaded profile that repeats a folder, and keeps one on the default folder', () => {
     const p = (id: string, port: number, claudeDir: string) => ({ id, label: id, kind: 'profile', port, claudeDir })
     writeFileSync(file, JSON.stringify({ v: 2, servers: [p('w1', 4442, W), p('w2', 4443, W + sep), p('d1', 4444, D)], selected: 'w1' }))
     const l = loadServerList(file, rules)
-    expect(l.servers).toEqual([{ id: 'w1', label: 'w1', kind: 'profile', port: 4442, claudeDir: W }])
+    expect(l.servers).toEqual([
+      { id: 'w1', label: 'w1', kind: 'profile', port: 4442, claudeDir: W },
+      { id: 'd1', label: 'd1', kind: 'profile', port: 4444, claudeDir: D }
+    ])
+    // Start-up saves at once: the profile must survive a run whose CLAUDE_CONFIG_DIR is its folder.
+    saveServerList(file, l)
+    expect(loadServerList(file, { defaultClaudeDir: W }).servers.map((s) => s.id)).toEqual(['w1', 'd1'])
+  })
+
+  it('refuses to start a profile on the default folder, with a line that names no path or email', () => {
+    const d1: ServerEntry = { id: 'd1', label: 'Work', kind: 'profile', port: 4444, claudeDir: D + sep }
+    const w1: ServerEntry = { id: 'w1', label: 'Other', kind: 'profile', port: 4442, claudeDir: W }
+    const local: ServerEntry = { id: 'l1', label: 'This PC', kind: 'local', port: 4318 }
+    const line = defaultFolderClash(d1, rules)
+    expect(line).toMatch(/^The Claude account folder for Work is this computer's default one/)
+    expect(line).toContain('CLAUDE_CONFIG_DIR')
+    expect(line).not.toContain(D)
+    expect(defaultFolderClash(w1, rules)).toBeNull()
+    expect(defaultFolderClash(local, rules)).toBeNull()
   })
 
   it('gives a row its folder', () => {

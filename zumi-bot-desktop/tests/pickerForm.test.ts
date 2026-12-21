@@ -21,6 +21,8 @@ interface Row {
 interface PickerForm {
   CHOOSE_FOLDER: string
   WSL_FULL: string
+  SIGN_IN_HINT: string
+  portFor(folder: Folder | null, acc: { port: number; defaultPort: number | null; wsl?: boolean }): number
   usedByError(label: string): string
   noAccountHint(folders: Folder[]): string
   runsHere(kind: string): boolean
@@ -128,6 +130,22 @@ describe('manager add form', () => {
     expect(f.addChoice(signedOut, 4318, '')).toEqual({ kind: 'local', port: 4318 })
   })
 
+  it('prefills the old port for the default folder while it is free, the next free one otherwise', () => {
+    const def = folder('/h/.claude', { isDefault: true, account: null })
+    const work = folder('/h/.claude-w')
+    expect(f.portFor(def, { port: 4320, defaultPort: 4318 })).toBe(4318)
+    expect(f.portFor(def, { port: 4320, defaultPort: null })).toBe(4320)
+    expect(f.portFor(work, { port: 4320, defaultPort: 4318 })).toBe(4320)
+    expect(f.portFor(null, { port: 4320, defaultPort: 4318 })).toBe(4320)
+    expect(f.portFor(null, { port: 4320, defaultPort: 4318, wsl: true })).toBe(4318) // in WSL the one server is the default
+  })
+
+  it('says how to sign in a new account folder', () => {
+    expect(f.SIGN_IN_HINT).toBe(
+      'Another account? Run claude with CLAUDE_CONFIG_DIR set to a new folder, sign in with /login, then pick that folder here.'
+    )
+  })
+
   it('words what is missing or refused', () => {
     expect(f.CHOOSE_FOLDER).toBe('Choose a Claude account folder, or Browse for one.')
     expect(f.usedByError('Work')).toBe('That Claude account folder is already used by Work.')
@@ -141,7 +159,10 @@ describe('manager rows', () => {
       'Claude account: ~/.claude-w · a@w.com'
     )
     expect(f.accountLine({ kind: 'local', account: { display: '~/.claude', email: null }, dataDir: null })).toBe(
-      'Claude account: ~/.claude'
+      'Claude account: ~/.claude · not signed in yet: run claude to sign in'
+    )
+    expect(f.accountLine({ kind: 'profile', account: { display: '~/.claude-w', email: null }, dataDir: '/d' })).toBe(
+      'Claude account: ~/.claude-w · not signed in'
     )
     expect(f.accountLine({ kind: 'local', account: null, dataDir: null })).toBeNull()
     expect(f.accountLine({ kind: 'vps', account: null, dataDir: null })).toBeNull()

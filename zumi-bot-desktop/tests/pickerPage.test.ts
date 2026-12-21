@@ -41,6 +41,8 @@ describe('server manager page', () => {
     expect(html).toMatch(/id="account-list"[^>]*role="radiogroup"/)
     expect(html).toContain('Claude account folder')
     expect(html).toContain('Other folder…')
+    expect(html).toMatch(/id="account-hint"/) // how to sign in a new folder, filled from pickerForm.js
+    expect(js).toContain('pf.SIGN_IN_HINT')
     for (const m of ['accounts', 'pickFolder']) expect(js).toContain(`pages.${m}(`)
   })
 

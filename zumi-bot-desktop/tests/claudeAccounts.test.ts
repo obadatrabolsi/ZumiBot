@@ -1,10 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   accountChoice,
   accountChoices,
+  folderRefusal,
+  formPorts,
   listAccountFolders,
   managerView,
   nextPort,
@@ -12,6 +14,7 @@ import {
   NO_LOGIN,
   readAccount,
   sharesLine,
+  TOO_LARGE,
   usedPorts
 } from '../src/main/claudeAccounts'
 import type { ServerEntry, ServerList } from '../src/main/servers'
@@ -62,6 +65,26 @@ describe('readAccount', () => {
     expect(readAccount(join(home, 'nope'), o)).toBeNull()
     mkdirSync(join(dir, 'sub'))
     expect(readAccount(join(dir, 'sub'), o)).toBeNull()
+  })
+
+  it('reads a file again only once its size or time changes', () => {
+    const dir = folder('.claude-c', 'a@example.test')
+    const file = join(dir, '.claude.json')
+    const o = { home, defaultClaudeDir: join(home, '.claude') }
+    // Whole seconds: a time set back by hand must compare equal to the one first read.
+    const t = new Date(Date.UTC(2026, 0, 1)),
+      later = new Date(Date.UTC(2026, 0, 2))
+    utimesSync(file, t, t)
+    expect(readAccount(dir, o)?.email).toBe('a@example.test')
+    signedIn(file, 'b@example.test') // the same size
+    utimesSync(file, t, t)
+    expect(statSync(file).mtimeMs).toBe(t.getTime())
+    expect(readAccount(dir, o)?.email).toBe('a@example.test') // from the cache: size and time unchanged
+    utimesSync(file, later, later)
+    expect(readAccount(dir, o)?.email).toBe('b@example.test')
+    signedIn(file, 'longer@example.test')
+    utimesSync(file, later, later)
+    expect(readAccount(dir, o)?.email).toBe('longer@example.test') // a new size alone reads it again
   })
 })
 
@@ -136,6 +159,22 @@ describe('sharesLine', () => {
   })
 })
 
+describe('a folder refused by hand', () => {
+  it('says the file is too large instead of no login, and never offers it', () => {
+    const big = folder('.claude-big')
+    writeFileSync(join(big, '.claude.json'), 'x'.repeat(16 * 1024 * 1024 + 1))
+    const plain = folder('.claude-plain')
+    const o = { home, defaultClaudeDir: join(home, '.claude') }
+    expect(folderRefusal(big, o)).toBe(TOO_LARGE)
+    expect(TOO_LARGE).not.toBe(NO_LOGIN)
+    expect(TOO_LARGE).toContain('16 MB')
+    expect(folderRefusal(plain, o)).toBe(NO_LOGIN)
+    expect(accountChoice(big, o, [])).toBeNull()
+    expect(listAccountFolders(o).map((f) => f.dir)).not.toContain(big)
+    expect(profileRequest({ kind: 'profile', port: 4400, claudeDir: big }, o, [])).toEqual({ error: TOO_LARGE })
+  })
+})
+
 describe('nextPort', () => {
   it('picks the next free port', () => {
     expect(nextPort([])).toBe(4318)
@@ -197,10 +236,11 @@ describe('the manager calls', () => {
     ])
   })
 
-  it('gives a signed-out or missing folder no account but still names the data folder it keeps', () => {
+  it('names a signed-out or missing folder with no email, and still the data folder it keeps', () => {
     const def = folder('.claude')
     const view = managerView(list(join(home, '.claude-gone')), { home, defaultClaudeDir: def }, () => 'd')
-    expect(view.servers[1]?.account).toBeNull()
+    expect(view.servers[0]?.account).toEqual({ display: '~/.claude', email: null }) // the default, signed out
+    expect(view.servers[1]?.account).toEqual({ display: '~/.claude-gone', email: null })
     expect(view.servers[1]?.dataDir).toBe('d')
   })
 
@@ -216,6 +256,15 @@ describe('the manager calls', () => {
     }
     expect(usedPorts(l)).toEqual([4318, 4400, 4500])
     expect(nextPort(usedPorts(l))).toBe(4501)
+  })
+
+  it("offers the default folder its old port while it is free, so This PC added again keeps its webhook URLs", () => {
+    expect(formPorts({ servers: [], selected: null })).toEqual({ port: 4318, defaultPort: 4318 })
+    const profile: ServerEntry = { id: 'bbbbbbbb', label: 'W', kind: 'profile', port: 4319, claudeDir: join(home, 'x') }
+    expect(formPorts({ servers: [profile], selected: null })).toEqual({ port: 4320, defaultPort: 4318 })
+    expect(formPorts({ servers: [local, profile], selected: null })).toEqual({ port: 4320, defaultPort: null })
+    const dev: ServerEntry = { id: 'cccccccc', label: 'Dev', kind: 'vps', url: 'http://localhost:4318' }
+    expect(formPorts({ servers: [dev], selected: null }).defaultPort).toBeNull()
   })
 })
 

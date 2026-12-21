@@ -296,7 +296,9 @@ process.exitCode=spawnSync('/usr/bin/rsync',args,{stdio:'inherit'}).status??1;
   // A normal browser receives only the fixed handoff link, with useful instructions if no helper is installed.
   browser = await chromium.launch({ executablePath: '/opt/google/chrome/chrome', headless: true })
   const context = await browser.newContext()
-  const cookies = await app.evaluate(async ({ session }) => session.defaultSession.cookies.get({ name: 'cb_local' }))
+  // The shell names its cookie by port (cb_local_<port>): take every cookie for the page's address, whatever its name.
+  const cookies = await app.evaluate(async ({ session }, url) => session.defaultSession.cookies.get({ url }), page.url())
+  assert.ok(cookies.some((c) => c.name.startsWith('cb_local')), `no local cookie: ${cookies.map((c) => c.name).join(', ')}`)
   await context.addCookies(cookies.map((c) => ({ name: c.name, value: c.value, url: page.url() })))
   const tab = await context.newPage()
   await tab.goto(page.url())

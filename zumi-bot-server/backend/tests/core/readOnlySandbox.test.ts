@@ -64,6 +64,18 @@ describe.skipIf(!posix)('sandboxRules', () => {
     const usual = writable(sandboxRules(run({ bin: '/usr/bin/npx', args }), place, [], fs))
     expect(usual).toContain('.claude.json')
   })
+  it("opens no other ~/.claude* account folder when CLAUDE_CONFIG_DIR moves Claude's, so a profile's run cannot write another's login", () => {
+    const dirs: Record<string, string[]> = { ...DIRS, [HOME]: [...DIRS[HOME]!, '.claude-work', '.claude-other', '.claude.backup'] }
+    const many: SandboxFs = { real: (p) => p, dirs: (p) => dirs[p] ?? [] }
+    const args = ['-y', '@zed-industries/claude-code-acp']
+    const moved = writable(sandboxRules(run({ bin: '/usr/bin/npx', args, env: { CLAUDE_CONFIG_DIR: `${HOME}/.claude-work` } }), place, [], many))
+    expect(moved).toEqual(['.claude-work', '.npm', '.bun', '.cache/uv'])
+    // Unset (or not absolute): every ~/.claude* folder, as before.
+    for (const env of [{}, { CLAUDE_CONFIG_DIR: 'rel/dir' }]) {
+      const usual = writable(sandboxRules(run({ bin: '/usr/bin/npx', args, env }), place, [], many))
+      expect(usual).toEqual(expect.arrayContaining(['.claude', '.claude-work', '.claude-other', '.claude.backup', '.claude.json']))
+    }
+  })
   it('opens the dot folders to an agent it cannot place, but for keys, start-up entries and ZumiBot', () => {
     const rules = sandboxRules(run({ bin: '/x/mystery' }), place, [], fs)
     for (const p of ['.gemini/a', '.config/x/a', '.local/share/x/a']) expect(ruleAt(rules, `${HOME}/${p}`)).toBe('write')

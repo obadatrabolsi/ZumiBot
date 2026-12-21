@@ -26,7 +26,8 @@ import { startThrowawayDisplay } from './throwawayDisplay.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const FAKE = fileURLToPath(new URL('../../zumi-bot-server/backend/tests/fixtures/fake-claude.mjs', import.meta.url))
-const OVERALL_TIMEOUT = 300_000
+// Three Electron launches, the third with two servers on this computer, each waiting up to 60 s for its pages.
+const OVERALL_TIMEOUT = 600_000
 const T = 15_000
 const A = 'aaaaaaaa'
 const B = 'bbbbbbbb'

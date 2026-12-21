@@ -6,6 +6,8 @@ globalThis.pickerForm = (() => {
   const SIGNED_OUT = 'not signed in yet: run claude to sign in'
   const CHOOSE_FOLDER = 'Choose a Claude account folder, or Browse for one.'
   const WSL_FULL = 'Only one server can run on this computer in WSL.'
+  const SIGN_IN_HINT =
+    'Another account? Run claude with CLAUDE_CONFIG_DIR set to a new folder, sign in with /login, then pick that folder here.'
   const usedByError = (label) => `That Claude account folder is already used by ${label}.` // as servers.ts addServer says it
 
   const runsHere = (kind) => kind === 'local' || kind === 'profile'
@@ -58,12 +60,17 @@ globalThis.pickerForm = (() => {
     return label ? { kind: 'profile', port, claudeDir: folder.dir, label } : { kind: 'profile', port, claudeDir: folder.dir }
   }
 
+  /** The port to prefill: the default folder (and WSL's one server) gets its old port back while it is free. */
+  const portFor = (folder, acc) => ((acc.wsl || folder?.isDefault) && acc.defaultPort ? acc.defaultPort : acc.port)
+
   // The shell's port errors ("Enter a port…", a taken address): the port field gets the focus, not the folder list.
   const portProblem = (error) => typeof error === 'string' && /\bport\b|already in the list/i.test(error)
 
+  // Signed out: the default server starts anyway and signs in later; a profile needs its folder's login.
   function accountLine(row) {
     if (!runsHere(row.kind) || !row.account) return null
-    return row.account.email ? `Claude account: ${row.account.display} · ${row.account.email}` : `Claude account: ${row.account.display}`
+    const note = row.account.email ?? (row.kind === 'local' ? SIGNED_OUT : 'not signed in')
+    return `Claude account: ${row.account.display} · ${note}`
   }
 
   /** The second click's words; a profile's names the data folder that stays on disk. */
@@ -77,6 +84,7 @@ globalThis.pickerForm = (() => {
   return Object.freeze({
     CHOOSE_FOLDER,
     WSL_FULL,
+    SIGN_IN_HINT,
     usedByError,
     noAccountHint,
     runsHere,
@@ -85,6 +93,7 @@ globalThis.pickerForm = (() => {
     folderMeta,
     firstChoice,
     addChoice,
+    portFor,
     portProblem,
     accountLine,
     removeConfirm,

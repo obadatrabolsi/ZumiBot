@@ -30,13 +30,13 @@ Type `/login`, sign in with that account, then quit Claude Code.
 1. **Open the server list.** Choose the **+** on the rail, or press Ctrl+Shift+S (Cmd+Shift+S on a Mac), then choose **Add server**.
 2. **Choose On this computer, then fill in its fields.**
    - **Name** is what the rail and the list call it, for example "Work". It follows the folder you pick until you type your own.
-   - **Claude account folder** lists your usual Claude folder first, then every signed-in folder in your home folder whose name starts with `.claude-`, each with its account's email and organization. A folder another server already uses is greyed out and reads "used by" and that server's name. For a folder somewhere else, choose **Other folder…** and **Browse**.
-   - **Port** is filled in with the next free one. Change it only if another program uses that port.
+   - **Claude account folder** lists your usual Claude folder first, then every signed-in folder in your home folder whose name starts with `.claude-`, each with its account's email and organization. A folder another server already uses is greyed out and reads "used by" and that server's name. For a folder somewhere else, choose **Other folder…** and **Browse**. A line under the list reminds you how to sign in a new folder.
+   - **Port** is filled in with the next free one. Your usual Claude folder gets 4318 back when no server uses it, so webhook links to your first server keep working. Change it only if another program uses that port.
 3. **Choose Add server.** The profile starts and opens.
 
-Your usual Claude folder is always listed, signed in or not, so the first server on this computer can always be added back; it is the server you had before, with all its chats. Any other folder needs a login. Without one the app says "No Claude login in this folder. Run claude with CLAUDE_CONFIG_DIR set to it and sign in, then try again."
+Your usual Claude folder is always listed, signed in or not, so the first server on this computer can always be added back; it is the server you had before, with all its chats. Any other folder needs a login. Without one the app says "No Claude login in this folder. Run claude with CLAUDE_CONFIG_DIR set to it and sign in, then try again." A folder whose `.claude.json` is over 16 MB is not listed, and picking it says the file is too large to read.
 
-In the server list, each server on this computer shows its account folder and email under its name. The email shows only there.
+In the server list, each server on this computer shows its account folder and email under its name, or a note that it is not signed in yet. The email shows only there.
 
 ## What is separate, and what is shared
 
@@ -70,6 +70,7 @@ Removing a profile keeps its chats, settings and vault on disk; only its downloa
 
 - **The account folder is fixed.** You cannot change a profile's account folder once it is added, because its chats' Claude sessions live in that folder. You can change its name and port.
 - **A missing folder stops only that profile.** If the account folder is gone, for example on a drive that is not plugged in, that profile's page reads "The Claude account folder for Work is missing:" and the path, and the app creates nothing. Other servers keep running, and the page tries again by itself.
+- **A profile on your usual folder does not start.** If you start the app with `CLAUDE_CONFIG_DIR` set to a profile's account folder, that folder becomes your usual one, so the profile keeps its place in the list but its page says it cannot start. Start the app without that setting and it runs again.
 - **Login variables do not reach a profile.** If your shell sets `ANTHROPIC_API_KEY` or a Claude token, a profile ignores it and always uses its folder's login. The first server on this computer uses them as before.
 - **Updates.** Each profile offers and installs its own server update on its own page, and one profile updating never touches another. When you update the app itself, agreeing on one server's page covers only that server's replies: if replies are running on another server, the app asks first, with **Stop & Update**.
 - **Quitting** asks about running replies and processes on every server on this computer, since they all stop.

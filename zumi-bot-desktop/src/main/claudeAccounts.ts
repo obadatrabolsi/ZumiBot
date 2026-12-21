@@ -16,6 +16,7 @@ import {
 // (backend core/claudeAccount.ts). Emails are for the manager window only: nothing here logs one or puts one in an error.
 
 export const NO_LOGIN = 'No Claude login in this folder. Run claude with CLAUDE_CONFIG_DIR set to it and sign in, then try again.'
+export const TOO_LARGE = "This folder's .claude.json is over 16 MB, too large to read for its login."
 
 const BAD_PORT = 'Enter a port from 1024 to 65535.'
 const NOT_A_FOLDER = 'Choose a folder by its full path; it must exist.'
@@ -59,13 +60,34 @@ function configFileOf(dir: string, o: FolderRules): string {
   return isDefaultDir(dir, o) && !o.envHasConfigDir ? p.join(o.home, '.claude.json') : p.join(dir, '.claude.json')
 }
 
-/** Never throws: a missing or oversized file, broken JSON or no email in `oauthAccount` all give null. */
-export function readAccount(dir: string, o: FolderRules): Account | null {
+type ConfigRead = { account: Account | null; tooLarge: boolean }
+
+// The manager reads every folder's file on each refresh and window focus, and a file can be 16 MB: one read per
+// version of it, known by its size, time and file id (a stat is cheap). Bounded: a few folders at most.
+const readCache = new Map<string, { size: number; mtimeMs: number; ino: number; read: ConfigRead }>()
+const READ_CACHE_MAX = 64
+
+function accountIn(text: string): Account | null {
+  const config: unknown = JSON.parse(text)
+  const acct = (config as { oauthAccount?: unknown } | null)?.oauthAccount
+  if (!acct || typeof acct !== 'object' || Array.isArray(acct)) return null
+  const { emailAddress, organizationName } = acct as { emailAddress?: unknown; organizationName?: unknown }
+  const email = typeof emailAddress === 'string' ? emailAddress.trim() : ''
+  if (!email) return null
+  const org = typeof organizationName === 'string' && organizationName.trim() ? organizationName.trim() : null
+  return { email, org }
+}
+
+/** Never throws: a missing file, broken JSON or no email in `oauthAccount` give no account; an oversized one is never read. */
+function readConfig(file: string): ConfigRead {
   let fd: number | null = null
   try {
-    fd = openSync(configFileOf(dir, o), 'r')
+    fd = openSync(file, 'r')
     const st = fstatSync(fd)
-    if (!st.isFile() || st.size > CONFIG_MAX) return null // checked before reading: a huge file is never loaded
+    if (!st.isFile()) return { account: null, tooLarge: false }
+    if (st.size > CONFIG_MAX) return { account: null, tooLarge: true } // checked before reading: a huge file is never loaded
+    const hit = readCache.get(file)
+    if (hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs && hit.ino === st.ino) return hit.read
     const buf = Buffer.alloc(st.size)
     let got = 0
     while (got < buf.length) {
@@ -73,16 +95,18 @@ export function readAccount(dir: string, o: FolderRules): Account | null {
       if (n <= 0) break
       got += n
     }
-    const config: unknown = JSON.parse(buf.subarray(0, got).toString('utf8'))
-    const acct = (config as { oauthAccount?: unknown } | null)?.oauthAccount
-    if (!acct || typeof acct !== 'object' || Array.isArray(acct)) return null
-    const { emailAddress, organizationName } = acct as { emailAddress?: unknown; organizationName?: unknown }
-    const email = typeof emailAddress === 'string' ? emailAddress.trim() : ''
-    if (!email) return null
-    const org = typeof organizationName === 'string' && organizationName.trim() ? organizationName.trim() : null
-    return { email, org }
+    let account: Account | null = null
+    try {
+      account = accountIn(buf.subarray(0, got).toString('utf8'))
+    } catch {
+      // broken JSON: no account, and remembered as such until the file changes
+    }
+    const read = { account, tooLarge: false }
+    if (readCache.size >= READ_CACHE_MAX) readCache.clear()
+    readCache.set(file, { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino, read })
+    return read
   } catch {
-    return null
+    return { account: null, tooLarge: false }
   } finally {
     if (fd !== null) {
       try {
@@ -93,6 +117,15 @@ export function readAccount(dir: string, o: FolderRules): Account | null {
     }
   }
 }
+
+/** Never throws: a missing or oversized file, broken JSON or no email in `oauthAccount` all give null. */
+export function readAccount(dir: string, o: FolderRules): Account | null {
+  return readConfig(configFileOf(dir, o)).account
+}
+
+/** Why a folder picked by hand is refused: its file is too large to read, or it holds no login. */
+export const folderRefusal = (dir: string, o: FolderRules): string =>
+  readConfig(configFileOf(dir, o)).tooLarge ? TOO_LARGE : NO_LOGIN
 
 /** `~/…` inside home, the whole path elsewhere. */
 export function displayPath(dir: string, o: Pick<FolderRules, 'home' | 'platform'>): string {
@@ -194,6 +227,15 @@ export function nextPort(used: readonly number[], first = DEFAULT_LOCAL_PORT): n
   return first
 }
 
+/**
+ * The add form's ports: the next free one, and the default port while no server holds it, for the default folder: This
+ * PC added again keeps the address its webhook URLs name.
+ */
+export function formPorts(list: ServerList): { port: number; defaultPort: number | null } {
+  const used = usedPorts(list)
+  return { port: nextPort(used), defaultPort: used.includes(DEFAULT_LOCAL_PORT) ? null : DEFAULT_LOCAL_PORT }
+}
+
 /** Ports the list already holds: every server on this computer, and a hosted one on a loopback address (a development run). */
 export function usedPorts(list: ServerList): number[] {
   const out: number[] = []
@@ -237,7 +279,7 @@ export function accountChoice(dir: string, o: FolderRules, entries: readonly Ser
 }
 
 export type ManagerRowView = ManagerRow & {
-  account: { display: string; email: string | null } | null // read at each call, never stored
+  account: { display: string; email: string | null } | null // null for a hosted server; read at each call, never stored
   dataDir: string | null // the folder a removed profile's chats stay in
 }
 
@@ -252,10 +294,10 @@ export function managerView(
     const s = list.servers[i] as ServerEntry
     if (!runsHere(s)) return { ...row, account: null, dataDir: null }
     const dir = s.kind === 'profile' ? s.claudeDir : o.defaultClaudeDir
-    const account = readAccount(dir, o)
+    // Signed out or gone, the folder is still named: the page adds the signed-out note.
     return {
       ...row,
-      account: account ? { display: displayPath(dir, o), email: account.email } : null,
+      account: { display: displayPath(dir, o), email: readAccount(dir, o)?.email ?? null },
       dataDir: s.kind === 'profile' ? dataDirOf(s.claudeDir) : null
     }
   })
@@ -275,7 +317,7 @@ export function profileRequest(
   }
   // The default folder may have no folder of its own yet (its login sits in the home file): it becomes the Local entry.
   if (!isDefaultDir(c.claudeDir, o) && !isDir(c.claudeDir)) return { error: NOT_A_FOLDER }
-  if (!accountChoice(c.claudeDir, o, entries)) return { error: NO_LOGIN }
+  if (!accountChoice(c.claudeDir, o, entries)) return { error: folderRefusal(c.claudeDir, o) }
   const label = (raw as { label?: unknown }).label
   return { choice: c, label: typeof label === 'string' ? label : undefined }
 }

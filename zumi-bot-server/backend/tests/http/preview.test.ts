@@ -214,7 +214,7 @@ describe('proxying', () => {
     const r = await rig(() => ({ port: up.port, address: '127.0.0.1' }), { secure: true })
     const res = await r.call({
       headers: {
-        cookie: `cb_session=s; __Host-cb_session=s2; cb_local=l; cb_guest=g; __Host-cb_guest=hg; __Host-zumi_pv=${GOOD}; zumi_pv_9101=x; theme=dark`,
+        cookie: `cb_session=s; __Host-cb_session=s2; cb_local=l; cb_local_4318=l2; cb_guest=g; __Host-cb_guest=hg; __Host-zumi_pv=${GOOD}; zumi_pv_9101=x; theme=dark`,
         authorization: 'Bearer zumi',
         'x-forwarded-host': 'evil.test',
         'x-forwarded-proto': 'gopher',
