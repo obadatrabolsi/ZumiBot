@@ -3,7 +3,7 @@ import { join, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { resolveVaultKeyFile } from '@zumibot/backend/config'
 import { LOCAL_UPDATES_ENV } from '@zumibot/shared/update'
-import { launchEnv, profileKey, profilePaths, STRIPPED } from '../src/main/localProfile'
+import { launchEnv, profileKey, profilePaths, STRIPPED, updatesDirOf } from '../src/main/localProfile'
 
 const home = join(tmpdir(), 'h'),
   userData = join(tmpdir(), 'ud'),
@@ -84,6 +84,15 @@ describe('localProfile', () => {
   it('sets no updates folder in a development run, and no migration folder in WSL', () => {
     expect(launchEnv({ id: 'a0', label: 'x', kind: 'local', port: 4441 }, { ...o, packaged: false })[LOCAL_UPDATES_ENV]).toBeUndefined()
     expect(launchEnv({ id: 'a0', label: 'x', kind: 'local', port: 4441 }, { ...o, inWsl: true })['ZUMIBOT_MIGRATE_FROM']).toBeUndefined()
+  })
+
+  it('finds a profile builds folder from its folder alone, whatever the inherited vault key says', () => {
+    const p = { id: 'a1', label: 'W', kind: 'profile' as const, port: 4442, claudeDir: W }
+    const bad = { ...o, env: { ...env, ZUMIBOT_VAULT_KEY_FILE: 'not/absolute' } }
+    expect(updatesDirOf(p, bad)).toBe(join(userData, `server-updates-${profileKey(W)}`))
+    expect(updatesDirOf(p, o)).toBe(profilePaths({ claudeDir: W, ...o }).updatesDir)
+    expect(updatesDirOf(p, { ...bad, packaged: false })).toBeNull()
+    expect(updatesDirOf({ id: 'a0', label: 'x', kind: 'local', port: 4441 }, bad)).toBe(join(userData, 'server-updates'))
   })
 
   it('lets no inherited updates folder reach a profile in a development run', () => {

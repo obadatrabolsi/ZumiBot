@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { missingFolderError } from '../src/main/localHosts'
 import { helpUrl, loadFailure, localFailure, pageGone } from '../src/main/viewError'
 
 describe('error page copy', () => {
@@ -25,6 +26,18 @@ describe('error page copy', () => {
   it('offers another port when the local port is taken', () => {
     expect(localFailure('listen EADDRINUSE', 4318, true)).toMatchObject({ kind: 'port', port: 4318, title: 'Port 4318 is already in use' })
     expect(localFailure('boom', 4318, false)).toMatchObject({ kind: 'local', port: null, detail: 'boom' })
+  })
+
+  it('names a missing account folder, and never offers another port for it', () => {
+    const e = localFailure(missingFolderError('Work', '/x'), 4442, false)
+    expect(e.title + e.message + e.detail).toContain('The Claude account folder for Work is missing')
+    expect(e.kind).not.toBe('port')
+  })
+
+  it('says a refusal on the page itself, not only under Details', () => {
+    const e = localFailure(missingFolderError('Work', '/x'), 4442, false, true)
+    expect(e.message).toBe('The Claude account folder for Work is missing: /x')
+    expect(e).toMatchObject({ kind: 'local', port: null })
   })
 
   it('names a crashed page plainly', () => {

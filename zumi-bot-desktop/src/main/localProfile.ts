@@ -30,6 +30,8 @@ export function profileKey(claudeDir: string, platform: NodeJS.Platform = proces
   return `${slug || 'profile'}-${hash}`
 }
 
+const profileBuilds = (userData: string, key: string): string => join(userData, `server-updates-${key}`)
+
 interface Where {
   env: NodeJS.ProcessEnv
   home: string
@@ -54,14 +56,14 @@ export function profilePaths(o: Where & { claudeDir: string }): ProfilePaths {
     key,
     dataDir,
     vaultKeyFile: join(`${keyDir}-${key}`, 'vault.key'),
-    updatesDir: o.packaged ? join(o.userData, `server-updates-${key}`) : null
+    updatesDir: o.packaged ? profileBuilds(o.userData, key) : null
   }
 }
 
-/** Where a server on this computer keeps downloaded builds: null in a development run. */
-export function updatesDirOf(entry: HereEntry, o: Where): string | null {
+/** Where a server on this computer keeps downloaded builds: null in a development run. From the folder alone: never throws. */
+export function updatesDirOf(entry: HereEntry, o: Pick<Where, 'userData' | 'packaged' | 'platform'>): string | null {
   if (!o.packaged) return null
-  return entry.kind === 'profile' ? profilePaths({ ...o, claudeDir: entry.claudeDir }).updatesDir : join(o.userData, 'server-updates')
+  return entry.kind === 'profile' ? profileBuilds(o.userData, profileKey(entry.claudeDir, o.platform)) : join(o.userData, 'server-updates')
 }
 
 /** A copy of `env` without these names; Windows treats names without case, so there they match that way. */

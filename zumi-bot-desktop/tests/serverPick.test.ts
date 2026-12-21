@@ -71,6 +71,27 @@ describe('pruning', () => {
     expect(readdirSync(dir).sort()).toEqual(['current.json', 'v0.2.0'])
   })
 
+  it('each server on this computer picks and prunes its own builds folder, never another one', () => {
+    const other = join(dir, 'server-updates-work')
+    const mine = join(dir, 'server-updates')
+    const put = (d: string, v: string): void => {
+      mkdirSync(join(d, `v${v}`, 'zumibot-server', 'app'), { recursive: true })
+      writeFileSync(downloadedEntry(d, v), '')
+      writeFileSync(join(d, 'current.json'), JSON.stringify({ version: v }))
+    }
+    put(mine, '0.2.0')
+    put(other, '0.3.0')
+    expect(pickServer({ bundledEntry: BUNDLED, bundledVersion: '0.1.0', dir: mine }).version).toBe('0.2.0')
+    expect(pickServer({ bundledEntry: BUNDLED, bundledVersion: '0.1.0', dir: other }).version).toBe('0.3.0')
+    pruneBuilds(mine, null)
+    expect(readdirSync(mine)).toEqual([])
+    expect(readdirSync(other).sort()).toEqual(['current.json', 'v0.3.0'])
+    put(mine, '0.2.0')
+    forgetBuild(other, '0.3.0', null, 'x')
+    expect(readdirSync(other)).toEqual([])
+    expect(readdirSync(mine).sort()).toEqual(['current.json', 'v0.2.0'])
+  })
+
   it('a missing folder is not an error', () => {
     expect(() => pruneBuilds(join(dir, 'nope'), null)).not.toThrow()
   })

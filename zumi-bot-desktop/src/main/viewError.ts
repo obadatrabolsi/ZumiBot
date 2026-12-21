@@ -67,8 +67,13 @@ export function loadFailure(origin: string, description: string): ViewError {
   return e('other', "Can't reach the server", `ZumiBot couldn't open ${host}.`)
 }
 
-/** The server on this computer did not start, or stopped. `portBusy` when its stderr said EADDRINUSE. */
-export function localFailure(detail: string, port: number, portBusy: boolean): ViewError {
+/**
+ * The server on this computer did not start, or stopped. `portBusy` when its stderr said EADDRINUSE. `refused` when the
+ * shell started nothing (a `LocalRefusal`): its text is the cause, so the page says it, not only Details.
+ */
+export function localFailure(detail: string, port: number, portBusy: boolean, refused = false): ViewError {
+  if (refused)
+    return { kind: 'local', title: "The server on this computer can't start", message: detail, detail, port: null }
   if (portBusy)
     return {
       kind: 'port',
