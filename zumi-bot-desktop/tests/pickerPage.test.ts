@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const html = readFileSync(join(__dirname, '../src/pages/picker.html'), 'utf8')
-const js = readFileSync(join(__dirname, '../src/pages/picker.js'), 'utf8')
+// The page script and the words and choices it keeps apart for tests (pickerForm.js).
+const js = ['picker.js', 'pickerForm.js'].map((f) => readFileSync(join(__dirname, '../src/pages', f), 'utf8')).join('\n')
 
 describe('server manager page', () => {
   it('ships no prefilled server address, so no owner domain reaches users', () => {
@@ -35,9 +36,25 @@ describe('server manager page', () => {
     expect(html).toMatch(/<label[^>]*id="url-row"[^>]*>\s*Server address/)
   })
 
-  it('stops a second Local server before submit and asks once before removing', () => {
-    expect(js).toContain('Only one server can run on this computer.')
+  it('offers an account folder for a server on this computer', () => {
+    expect(html).toMatch(/id="profile-name"/)
+    expect(html).toMatch(/id="account-list"[^>]*role="radiogroup"/)
+    expect(html).toContain('Claude account folder')
+    expect(html).toContain('Other folder…')
+    for (const m of ['accounts', 'pickFolder']) expect(js).toContain(`pages.${m}(`)
+  })
+
+  it('no longer stops at one server on this computer', () => {
+    expect(js).not.toContain('Only one server can run on this computer.')
     expect(js).toContain('Stop and remove?')
+  })
+
+  it('shows each account as text, never as markup', () => expect(js).not.toMatch(/innerHTML|insertAdjacentHTML/))
+
+  it('loads its words before the page script and never logs an account', () => {
+    expect(html.indexOf('src="./pickerForm.js"')).toBeGreaterThan(-1)
+    expect(html.indexOf('src="./pickerForm.js"')).toBeLessThan(html.indexOf('src="./picker.js"'))
+    expect(js).not.toMatch(/console\./)
   })
 
   it('keeps the WSL note and the Mac shortcut swap', () => {

@@ -215,19 +215,20 @@ form {
 .card:hover {
   background: var(--bg-hover);
 }
-.card input {
+.card input[name='kind'] {
   margin: 3px 0 0;
 }
-.card:has(input:checked) {
+/* Only the kind radio picks the card: the Local card also holds the account folders' radios. */
+.card:has(input[name='kind']:checked) {
   border-color: var(--ring);
   background: var(--bg);
   box-shadow: var(--shadow-pane);
 }
-.card:has(input:disabled) {
+.card:has(input[name='kind']:disabled) {
   cursor: default;
   background: transparent;
 }
-.card:has(input:disabled) strong {
+.card:has(input[name='kind']:disabled) strong {
   color: var(--fg-muted);
 }
 .card strong {
@@ -238,6 +239,121 @@ form {
   color: var(--fg-muted);
   font-size: 13px;
   line-height: 20px;
+}
+/* The Local card holds its own fields under its head, so only the head is the choice. */
+.card.group {
+  display: grid;
+  gap: 14px;
+  cursor: default;
+}
+.card .choice {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.card .choice:has(input:disabled) {
+  cursor: default;
+}
+/* Lined up with the head's text, past its radio. */
+.card-fields {
+  display: grid;
+  gap: 12px;
+  padding-left: 25px;
+}
+.card-fields .field {
+  color: var(--fg);
+}
+/* The account folders: one row each, the path in mono and the account at the right (mockup screen 4). */
+.folders {
+  display: grid;
+  gap: 6px;
+}
+.folder {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  transition: background-color 0.12s;
+}
+.folder:hover:has(input:enabled:not(:checked)) {
+  background: var(--bg-hover);
+}
+.folder:has(input:checked) {
+  border-color: var(--ring);
+  background: var(--sel-bg);
+}
+/* A folder another server uses: no fill, a dashed edge and muted ink, like a disabled button. */
+.folder:has(input:disabled) {
+  border-style: dashed;
+  background: transparent;
+}
+.folder-pick {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 0;
+  font-weight: 400;
+  cursor: pointer;
+}
+.folder-pick input {
+  flex: none;
+  margin: 0;
+}
+.folder:has(input:disabled) .folder-pick {
+  color: var(--fg-muted);
+  cursor: default;
+}
+.folder-path {
+  min-width: 0;
+  font: 12.5px/18px var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.folder-meta {
+  min-width: 0;
+  margin-left: auto;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.folder .secondary.small {
+  flex: none;
+}
+/* Under a row: what its folder shares, or the folder Browse found. */
+.folder-sub {
+  margin: 4px 0 0 34px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.folder-sub .folder-path {
+  color: var(--fg);
+}
+.account-empty {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+}
+.pick-error {
+  margin: 0;
+  color: var(--error);
+  font-size: 13px;
+  font-weight: 400;
+}
+.pick-error:empty {
+  display: none;
 }
 /* The advanced port, folded under the Local card. */
 details.more {
@@ -374,6 +490,20 @@ main.manager {
   font-size: 13px;
 }
 .row-error:empty {
+  display: none;
+}
+/* A profile's remove ask: where its chats stay. */
+.row-note {
+  margin: 4px 8px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+/* After a profile is removed, until the next change. */
+.kept-note {
+  margin: 0 0 16px;
+  overflow-wrap: anywhere;
+}
+.kept-note:empty {
   display: none;
 }
 /* display:flex or grid above would beat the UA [hidden] rule. */

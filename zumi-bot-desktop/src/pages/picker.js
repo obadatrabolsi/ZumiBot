@@ -1,4 +1,5 @@
 const pages = window.zumibotPages
+const pf = window.pickerForm // pickerForm.js: the words and choices
 const form = document.getElementById('form')
 const url = document.getElementById('url')
 const port = document.getElementById('port')
@@ -6,8 +7,20 @@ const portRow = document.getElementById('port-row')
 const portValue = document.getElementById('port-value')
 const urlRow = document.getElementById('url-row')
 const localCard = document.getElementById('local-card')
-const localInput = localCard.querySelector('input')
+const localInput = localCard.querySelector('input[name="kind"]')
 const localNote = document.getElementById('local-note')
+const localFields = document.getElementById('local-fields')
+const nameRow = document.getElementById('name-row')
+const profileName = document.getElementById('profile-name')
+const accountRow = document.getElementById('account-row')
+const accountEmpty = document.getElementById('account-empty')
+const accountList = document.getElementById('account-list')
+const otherItem = document.getElementById('other-item')
+const otherInput = otherItem.querySelector('input')
+const otherPicked = document.getElementById('other-picked')
+const browse = document.getElementById('browse')
+const pickError = document.getElementById('pick-error')
+const keptNote = document.getElementById('kept-note')
 const addTitle = document.getElementById('add-title')
 const addSection = document.getElementById('add-section')
 const showAdd = document.getElementById('show-add')
@@ -46,14 +59,144 @@ const clearError = () => {
   url.removeAttribute('aria-invalid')
   port.removeAttribute('aria-invalid')
 }
-const sync = () => {
+// The account folders as last read (emails for this window only, never logged), and the one Browse found.
+let folders = []
+let picked = null
+let wsl = false
+let autoName = '' // the Name the chosen folder suggested; a typed one is kept
+let portEdited = false // the port follows the first free one until the user types one
+let picking = false
+
+const showKindFields = () => {
   urlRow.hidden = kind() !== 'vps'
-  portRow.hidden = kind() !== 'local'
+  localFields.hidden = kind() !== 'local'
+  // Profiles are refused in WSL: there the card is the one Local server, as before.
+  nameRow.hidden = accountRow.hidden = wsl
+}
+const sync = () => {
+  showKindFields()
   clearError()
 }
 form.addEventListener('change', sync)
 port.addEventListener('input', () => {
+  portEdited = true
   portValue.textContent = port.value
+})
+
+const checkedAccount = () => accountList.querySelector('input[name="account"]:checked')
+function chosenFolder() {
+  const r = checkedAccount()
+  if (!r) return null
+  if (r === otherInput) return picked
+  return folders.find((f) => f.dir === r.value && !f.usedBy) ?? null
+}
+const applyName = () => {
+  const next = pf.nameAfter(profileName.value, autoName, chosenFolder())
+  profileName.value = next.value
+  autoName = next.auto
+}
+
+// One folder: a native radio, so Tab enters the list once, arrows move the choice and skip a used folder.
+function folderRow(f, i) {
+  const item = document.createElement('div')
+  item.className = 'folder-item'
+  const row = document.createElement('div')
+  row.className = 'folder'
+  const pick = document.createElement('label')
+  pick.className = 'folder-pick'
+  const input = document.createElement('input')
+  input.type = 'radio'
+  input.name = 'account'
+  input.value = f.dir
+  input.disabled = Boolean(f.usedBy)
+  const path = document.createElement('span')
+  path.className = 'folder-path'
+  path.textContent = f.display
+  const meta = document.createElement('span')
+  meta.className = 'folder-meta'
+  meta.textContent = pf.folderMeta(f)
+  pick.append(input, path, meta)
+  row.appendChild(pick)
+  item.appendChild(row)
+  if (f.sharesLine) {
+    const sub = document.createElement('div')
+    sub.className = 'folder-sub'
+    sub.id = `folder-sub-${i}`
+    sub.textContent = f.sharesLine
+    input.setAttribute('aria-describedby', sub.id)
+    item.appendChild(sub)
+  }
+  return item
+}
+
+function showPicked() {
+  otherPicked.replaceChildren()
+  otherPicked.hidden = !picked
+  otherInput.removeAttribute('aria-describedby')
+  if (!picked) return
+  const path = document.createElement('span')
+  path.className = 'folder-path'
+  path.textContent = picked.display
+  const line = document.createElement('div')
+  line.append(path, ` · ${pf.folderMeta(picked)}`)
+  otherPicked.appendChild(line)
+  if (picked.sharesLine) {
+    const shares = document.createElement('div')
+    shares.textContent = picked.sharesLine
+    otherPicked.appendChild(shares)
+  }
+  otherInput.setAttribute('aria-describedby', 'other-picked')
+}
+
+// Redrawn only when the folders change, so a re-read after a rename keeps the focus and the check.
+let shownFolders = null
+function renderFolders() {
+  const key = JSON.stringify(folders)
+  if (key === shownFolders) return
+  shownFolders = key
+  const was = checkedAccount()
+  const keep = was === otherInput ? 'other' : (was?.value ?? null)
+  accountList.replaceChildren(...folders.map(folderRow), otherItem)
+  // The emptied list says why, and leaves Other folder only.
+  accountEmpty.textContent = pf.NO_ACCOUNT
+  accountEmpty.hidden = wsl || folders.length > 0
+  const choice = pf.firstChoice(folders, keep)
+  for (const r of accountList.querySelectorAll('input[name="account"]'))
+    r.checked = r === otherInput ? choice === 'other' : r.value === choice
+  showPicked()
+  applyName()
+}
+accountList.addEventListener('change', () => {
+  pickError.textContent = ''
+  applyName()
+})
+
+// Browse: the shell's folder dialog, then that folder's login by the list's own rule.
+browse.addEventListener('click', async () => {
+  if (picking) return
+  picking = true
+  pickError.textContent = ''
+  try {
+    const res = await pages.pickFolder()
+    if (!res?.ok || !res.folder) {
+      if (res?.error) pickError.textContent = res.error
+      return
+    }
+    const f = res.folder
+    if (f.usedBy) {
+      pickError.textContent = `That Claude account folder is already used by ${f.usedBy}.`
+      return
+    }
+    // A folder the list already shows is checked there, not repeated under Other folder.
+    const listed = [...accountList.querySelectorAll('input[name="account"]')].find((r) => r !== otherInput && r.value === f.dir)
+    picked = listed ? null : f
+    ;(listed ?? otherInput).checked = true
+    showPicked()
+    applyName()
+    clearError()
+  } finally {
+    picking = false
+  }
 })
 
 // On Windows the local server runs inside WSL2, which the user sets up first.
@@ -71,10 +214,13 @@ let busy = false
 async function change(id, call) {
   if (busy) return
   busy = true
+  keptNote.textContent = '' // the line about a removed profile lasts until the next change
   try {
     const res = await call()
     if (res.ok) rowErrors.delete(id)
     else rowErrors.set(id, res.error ?? 'Could not change that server.')
+    // A removed profile's chats stay on disk: say where, and how to get them back.
+    if (res.ok && res.kept) keptNote.textContent = pf.keptLine(res.kept)
   } finally {
     busy = false
   }
@@ -131,12 +277,19 @@ function row(s, i, count) {
   }
   mk('↑', 'Move up', i === 0, () => change(s.id, () => pages.moveServer(s.id, i - 1)))
   mk('↓', 'Move down', i === count - 1, () => change(s.id, () => pages.moveServer(s.id, i + 1)))
-  // Remove asks once in place: a second click within a few seconds removes. Removing this computer's server also stops it.
+  // Remove asks once in place: a second click within a few seconds removes. Removing a server on this computer also
+  // stops it ("Stop and remove?"); a profile's ask also names the data folder its chats stay in.
   const remove = document.createElement('button')
   remove.type = 'button'
   remove.className = 'secondary small'
   remove.textContent = 'Remove'
   remove.setAttribute('aria-label', `Remove ${s.label}`)
+  const ask = pf.removeConfirm(s)
+  const removeNote = document.createElement('p')
+  removeNote.className = 'row-note'
+  removeNote.id = `remove-note-${s.id}`
+  removeNote.textContent = ask.note
+  removeNote.hidden = true
   let armed = null
   const disarm = () => {
     clearTimeout(armed)
@@ -144,13 +297,19 @@ function row(s, i, count) {
     remove.textContent = 'Remove'
     remove.classList.remove('danger')
     remove.setAttribute('aria-label', `Remove ${s.label}`)
+    remove.removeAttribute('aria-describedby')
+    removeNote.hidden = true
   }
   remove.addEventListener('click', () => {
     if (!armed) {
-      remove.textContent = s.kind === 'local' ? 'Stop and remove?' : 'Remove?'
+      remove.textContent = ask.text
       remove.classList.add('danger')
       remove.setAttribute('aria-label', `Confirm: remove ${s.label}`)
-      armed = setTimeout(disarm, 4000)
+      if (ask.note) {
+        removeNote.hidden = false
+        remove.setAttribute('aria-describedby', removeNote.id)
+      }
+      armed = setTimeout(disarm, ask.note ? 6000 : 4000) // a path takes longer to read
       return
     }
     disarm()
@@ -165,6 +324,14 @@ function row(s, i, count) {
   origin.className = 'origin'
   origin.textContent = s.origin
   li.appendChild(origin)
+  const account = pf.accountLine(s)
+  if (account) {
+    const line = document.createElement('div')
+    line.className = 'origin'
+    line.textContent = account
+    li.appendChild(line)
+  }
+  li.appendChild(removeNote)
 
   const err = document.createElement('p')
   err.className = 'row-error'
@@ -175,7 +342,7 @@ function row(s, i, count) {
 }
 
 async function refresh() {
-  const { servers } = await pages.servers()
+  const [{ servers }, acc] = await Promise.all([pages.servers(), pages.accounts()])
   for (const id of rowErrors.keys()) if (!servers.some((s) => s.id === id)) rowErrors.delete(id)
   list.replaceChildren(...servers.map((s, i) => row(s, i, servers.length)))
   const any = servers.length > 0
@@ -190,37 +357,64 @@ async function refresh() {
   document.getElementById('subtitle').textContent = any
     ? 'The servers this window can show.'
     : "Pick a place for ZumiBot's server. Most people start on this computer."
-  // Only one server can run on this computer: say so before the user tries, not after.
-  const hasLocal = servers.some((s) => s.kind === 'local')
-  localInput.disabled = hasLocal
-  localNote.textContent = hasLocal ? 'Already in your list. Only one server can run on this computer.' : localNoteText
-  if (hasLocal && localInput.checked) {
-    form.elements.kind.value = 'vps'
-    sync()
+  wsl = acc?.wsl === true
+  folders = acc?.folders ?? []
+  if (acc && !portEdited) {
+    port.value = String(acc.port)
+    portValue.textContent = port.value
   }
+  renderFolders()
+  // Several servers run here, each on its own account folder; in WSL still only one: say so before the user tries.
+  const full = wsl && servers.some((s) => pf.runsHere(s.kind))
+  localInput.disabled = full
+  localNote.textContent = full ? 'Only one server can run on this computer in WSL.' : localNoteText
+  if (full && localInput.checked) form.elements.kind.value = 'vps'
+  showKindFields()
+}
+
+// What Add sends, or null after saying what is missing.
+function addRequest() {
+  if (kind() === 'vps') {
+    // A bare host means https (the field asks for an address, not a URL lesson).
+    const raw = url.value.trim()
+    return { kind: 'vps', url: raw === '' || /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}` }
+  }
+  if (wsl) return { kind: 'local', port: Number(port.value) }
+  const f = chosenFolder()
+  if (f) return pf.addChoice(f, Number(port.value), profileName.value)
+  error.textContent = 'Choose a Claude account folder, or Browse for one.'
+  ;(checkedAccount() === otherInput || !checkedAccount() ? browse : checkedAccount()).focus()
+  return null
 }
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault()
   if (busy) return
+  clearError()
+  const request = addRequest()
+  if (!request) return
   busy = true
+  keptNote.textContent = ''
   go.disabled = cancelAdd.disabled = true
   const label = go.textContent
   go.textContent = kind() === 'vps' ? 'Connecting…' : 'Starting…'
-  clearError()
   try {
-    // A bare host means https (the field asks for an address, not a URL lesson).
-    const raw = url.value.trim()
-    const address = raw === '' || /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`
-    const res = await pages.addServer(kind() === 'vps' ? { kind: 'vps', url: address } : { kind: 'local', port: Number(port.value) })
+    const res = await pages.addServer(request)
     if (!res.ok) {
       error.textContent = res.error ?? 'Could not use that server.'
-      const field = kind() === 'vps' ? url : port
-      field.setAttribute('aria-invalid', 'true')
+      // A folder the shell refused points back at the list; anything else at its field.
+      const onFolder = request.kind === 'profile' && !pf.portProblem(res.error)
+      const field = kind() === 'vps' ? url : onFolder ? (checkedAccount() ?? browse) : port
+      if (field === url || field === port) field.setAttribute('aria-invalid', 'true')
       if (field === port) portRow.open = true
       field.focus()
     } else {
       url.value = ''
+      profileName.value = autoName = ''
+      picked = null
+      otherInput.checked = false // the next add starts from the first free folder
+      shownFolders = null
+      portEdited = false
       showAddForm(false)
     }
   } finally {

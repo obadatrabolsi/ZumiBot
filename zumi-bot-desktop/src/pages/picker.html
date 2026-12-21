@@ -20,37 +20,57 @@
         <ul id="list" class="servers" data-testid="server-list"></ul>
         <p class="hint">Home shows every server's waiting items. Keep the server you trust most at the top.</p>
       </section>
+      <p id="kept-note" class="kept-note" role="status"></p>
       <button id="show-add" type="button" class="secondary" aria-expanded="false" aria-controls="add-section" hidden>Add server</button>
       <section id="add-section" data-testid="add-server" aria-labelledby="add-title">
         <h2 id="add-title" hidden>Add server</h2>
         <form id="form" novalidate>
-          <label class="card" id="local-card"
-            ><input type="radio" name="kind" value="local" checked />
-            <span
-              ><strong>On this computer</strong
-              ><small id="local-note"
-                >ZumiBot runs inside this app. Your chats stay here, and agents work while the app is open. Needs Claude Code installed and
-                signed in here.</small
-              ></span
-            >
-          </label>
-          <details id="port-row" class="more">
-            <summary>Port: <span id="port-value">4318</span></summary>
-            <label class="field"
-              >Port
-              <input
-                id="port"
-                type="number"
-                min="1024"
-                max="65535"
-                step="1"
-                value="4318"
-                inputmode="numeric"
-                aria-describedby="port-help"
-              />
-              <small id="port-help">Change it only if another program already uses this port. 1024 to 65535.</small>
+          <div class="card group" id="local-card">
+            <label class="choice"
+              ><input type="radio" name="kind" value="local" checked />
+              <span
+                ><strong>On this computer</strong
+                ><small id="local-note">Runs inside this app with its own Claude account, chats, agents and secrets.</small></span
+              >
             </label>
-          </details>
+            <div id="local-fields" class="card-fields">
+              <label class="field" id="name-row"
+                >Name
+                <input id="profile-name" class="input" type="text" maxlength="24" spellcheck="false" autocomplete="off" />
+              </label>
+              <div class="field" id="account-row">
+                <span id="account-title">Claude account folder</span>
+                <p id="account-empty" class="account-empty" hidden></p>
+                <div id="account-list" role="radiogroup" aria-labelledby="account-title" class="folders">
+                  <div class="folder-item" id="other-item">
+                    <div class="folder">
+                      <label class="folder-pick"><input type="radio" name="account" value="other" /><span>Other folder…</span></label>
+                      <button id="browse" type="button" class="secondary small">Browse</button>
+                    </div>
+                    <div id="other-picked" class="folder-sub" hidden></div>
+                  </div>
+                </div>
+                <p id="pick-error" class="pick-error" role="alert"></p>
+              </div>
+              <details id="port-row" class="more">
+                <summary>Port: <span id="port-value">4318</span></summary>
+                <label class="field"
+                  >Port
+                  <input
+                    id="port"
+                    type="number"
+                    min="1024"
+                    max="65535"
+                    step="1"
+                    value="4318"
+                    inputmode="numeric"
+                    aria-describedby="port-help"
+                  />
+                  <small id="port-help">Change it only if another program already uses this port. 1024 to 65535.</small>
+                </label>
+              </details>
+            </div>
+          </div>
           <label class="card"
             ><input type="radio" name="kind" value="vps" />
             <span
@@ -81,6 +101,7 @@
         <button id="help" type="button" class="link">Read the guide</button>
       </p>
     </main>
+    <script src="./pickerForm.js" defer></script>
     <script src="./picker.js" defer></script>
   </body>
 </html>
