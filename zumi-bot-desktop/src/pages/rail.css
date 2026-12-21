@@ -26,6 +26,8 @@ nav {
   flex-direction: column;
   align-items: center;
   gap: 10px;
+  /* RAIL_WIDTH: this page spans the whole window, under the server views, which leave only this strip free. */
+  width: 56px;
   height: 100%;
   padding: 10px 0;
   border-right: 1px solid var(--line);
