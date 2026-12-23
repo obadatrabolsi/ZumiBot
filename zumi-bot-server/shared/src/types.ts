@@ -297,6 +297,8 @@ export interface ChatMeta {
   resume?: import('./limitResume').LimitResume // the usage limit stopped the last turn and it continues by itself at the reset; absent = no wait
   later?: import('./later').LaterSend[] // messages the user wrote with /later, soonest first, each going in at its time (agent-commands.md, /later); absent = none
   worktree?: ChatWorktree // the git worktree the chat or room runs in (see worktree.ts); absent = a plain chat
+  repo?: string // the folder's resolved git common dir as a pathKey (projects.ts); '' = not a repo; absent = not read yet
+  project?: string // the project chosen when this no-repo chat was made; counts only when no project holds it by place
   handoff?: RoomHandoff // a single chat made by Continue with…: the note its agent reads each turn (room-clone.md); absent = none. A room's is on `group`
   engine?: SwitchEngine // Continue on…: this chat's Claude agent runs on that native engine here (usage-limit-waits.md); absent = the agent's own engine
   engineReturn?: EngineReturn // when a moved chat may reseed on Claude again; absent = stay on the engine it moved to
