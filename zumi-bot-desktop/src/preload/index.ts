@@ -332,6 +332,7 @@ if (location.protocol === 'file:' && arg('sync-page') === '1') {
         if (patch?.agents !== undefined) send.agents = patch.agents
         if (patch?.startAtLogin !== undefined) send.startAtLogin = patch.startAtLogin
         if (patch?.voiceHotkey !== undefined) send.voiceHotkey = patch.voiceHotkey
+        if (patch?.showHotkey !== undefined) send.showHotkey = patch.showHotkey
         if (patch?.liveListening !== undefined) send.liveListening = patch.liveListening
         return ipcRenderer.invoke('desktop:islandSet', send) as Promise<IslandSettings>
       },

@@ -77,6 +77,12 @@ describe('cleanHotkey', () => {
     expect(cleanHotkey('Ctrl+Alt+Space; rm')).toBeNull()
     expect(cleanHotkey(7)).toBeNull()
   })
+  it('spells the numpad multiply key the way Electron documents it', () => {
+    expect(cleanHotkey('Ctrl+Shift+nummult')).toBe('Ctrl+Shift+nummult')
+    expect(cleanHotkey('shift+ctrl+NUMMULT')).toBe('Ctrl+Shift+nummult')
+    expect(cleanHotkey('Ctrl+numdiv')).toBeNull()
+    expect(cleanHotkey('Ctrl+Shift+nummult+A')).toBeNull()
+  })
 })
 
 describe('parseIslandWakeEvent', () => {

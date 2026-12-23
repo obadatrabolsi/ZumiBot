@@ -9,10 +9,13 @@ export interface IslandPrefs {
   top: number | null
   agents: Record<string, string[]>
   voiceHotkey: string | null
+  showHotkey: string | null
   liveListening: boolean
 }
 
 export const DEFAULT_VOICE_HOTKEY = 'Ctrl+Alt+Space'
+/** Ctrl+Shift and the * on the numeric keypad (Electron's name for it is nummult). */
+export const DEFAULT_SHOW_HOTKEY = 'Ctrl+Shift+nummult'
 
 export const DEFAULT_ISLAND_PREFS: IslandPrefs = {
   v: 1,
@@ -20,6 +23,7 @@ export const DEFAULT_ISLAND_PREFS: IslandPrefs = {
   top: null,
   agents: {},
   voiceHotkey: DEFAULT_VOICE_HOTKEY,
+  showHotkey: DEFAULT_SHOW_HOTKEY,
   liveListening: false
 }
 
@@ -41,6 +45,7 @@ export function parseIslandPrefs(raw: unknown): IslandPrefs {
     agents,
     // null is a choice (off); anything else that is not a valid accelerator is the default.
     voiceHotkey: r.voiceHotkey === null ? null : (cleanHotkey(r.voiceHotkey) ?? DEFAULT_VOICE_HOTKEY),
+    showHotkey: r.showHotkey === null ? null : (cleanHotkey(r.showHotkey) ?? DEFAULT_SHOW_HOTKEY),
     liveListening: r.liveListening === true
   }
 }

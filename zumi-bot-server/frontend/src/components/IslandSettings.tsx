@@ -4,7 +4,7 @@ import { displayName } from '@zumibot/shared/frontmatter'
 import type { AgentSummary } from '@zumibot/shared/types'
 import { api } from '../api'
 import { errorMessage } from '../errors'
-import { hotkeyFromKey, livePicks, movePick, pickRows, togglePick, wakeStatusLine } from '../state/islandSettings'
+import { hotkeyFromKey, hotkeyLabel, livePicks, movePick, pickRows, togglePick, wakeStatusLine } from '../state/islandSettings'
 
 /** The island's agents and Start at login. Each change goes to the shell alone and shows what it saved; the shell owns the data. */
 export function IslandSettings({ agents }: { agents: AgentSummary[] }) {
@@ -12,9 +12,8 @@ export function IslandSettings({ agents }: { agents: AgentSummary[] }) {
   const [saved, setSaved] = useState<IslandPrefs | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // The voice shortcut: waiting for the keys, and the last choice another app already holds.
-  const [recording, setRecording] = useState(false)
-  const [taken, setTaken] = useState(false)
+  // The shortcut whose last choice another app already holds.
+  const [taken, setTaken] = useState<'voiceHotkey' | 'showHotkey' | null>(null)
 
   useEffect(() => {
     island?.get().then(setSaved, (e) => setError(errorMessage(e)))
@@ -33,11 +32,11 @@ export function IslandSettings({ agents }: { agents: AgentSummary[] }) {
   const apply = async (patch: Partial<IslandPrefs>): Promise<void> => {
     setBusy(true)
     setError(null)
-    setTaken(false)
+    setTaken(null)
     try {
       const next = await island.set(patch)
       setSaved(next)
-      setTaken(next.ok === false) // the shell kept the old shortcut
+      setTaken(next.ok === false ? ('showHotkey' in patch ? 'showHotkey' : 'voiceHotkey') : null) // the shell kept the old shortcut
     } catch (e) {
       // The last saved state stays on screen.
       setError(errorMessage(e))
@@ -74,57 +73,27 @@ export function IslandSettings({ agents }: { agents: AgentSummary[] }) {
       </div>
 
       {saved?.voiceHotkey !== undefined && (
-        <div className="set-card">
-          <div className="set-row">
-            <span className="set-text">
-              <span className="set-label">Voice shortcut</span>
-              <span className="set-hint">
-                Press it anywhere to talk with an agent in the island, even with none picked. Press it again to stop.
-              </span>
-            </span>
-            <span className="set-actions">
-              <button
-                type="button"
-                className="btn small"
-                data-testid="island-hotkey"
-                aria-label="Voice shortcut"
-                disabled={locked}
-                onClick={() => setRecording(true)}
-                onBlur={() => setRecording(false)}
-                onKeyDown={(e) => {
-                  if (!recording) return
-                  e.preventDefault()
-                  if (e.key === 'Escape') {
-                    setRecording(false)
-                    return
-                  }
-                  const acc = hotkeyFromKey(e)
-                  if (acc === null) return
-                  setRecording(false)
-                  void apply({ voiceHotkey: acc })
-                }}
-              >
-                {recording ? 'Press the keys…' : (saved.voiceHotkey ?? 'Off')}
-              </button>
-              {saved.voiceHotkey !== null && (
-                <button
-                  type="button"
-                  className="btn small"
-                  data-testid="island-hotkey-off"
-                  disabled={locked}
-                  onClick={() => void apply({ voiceHotkey: null })}
-                >
-                  Turn off
-                </button>
-              )}
-            </span>
-          </div>
-          {taken && (
-            <p className="set-note bad set-block" role="alert" data-testid="island-hotkey-taken">
-              That shortcut is taken by another app.
-            </p>
-          )}
-        </div>
+        <HotkeyRow
+          label="Voice shortcut"
+          hint="Press it anywhere to talk with an agent in the island, even with none picked. Press it again to stop."
+          testId="island-hotkey"
+          value={saved.voiceHotkey}
+          locked={locked}
+          taken={taken === 'voiceHotkey'}
+          onChange={(acc) => void apply({ voiceHotkey: acc })}
+        />
+      )}
+
+      {saved?.showHotkey !== undefined && (
+        <HotkeyRow
+          label="Show ZumiBot"
+          hint="Press it anywhere to bring ZumiBot to the front, even when it is hidden in the tray."
+          testId="island-show-hotkey"
+          value={saved.showHotkey}
+          locked={locked}
+          taken={taken === 'showHotkey'}
+          onChange={(acc) => void apply({ showHotkey: acc })}
+        />
       )}
 
       {saved?.liveListening !== undefined && (
@@ -205,6 +174,71 @@ export function IslandSettings({ agents }: { agents: AgentSummary[] }) {
       {error && (
         <p className="set-note bad" role="alert" data-testid="island-error">
           {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** One global shortcut: a button that records the next keys, and Turn off. The shell owns the value and says when another app holds it. */
+function HotkeyRow(props: {
+  label: string
+  hint: string
+  testId: string
+  value: string | null
+  locked: boolean
+  taken: boolean
+  onChange: (acc: string | null) => void
+}) {
+  const [recording, setRecording] = useState(false)
+  return (
+    <div className="set-card">
+      <div className="set-row">
+        <span className="set-text">
+          <span className="set-label">{props.label}</span>
+          <span className="set-hint">{props.hint}</span>
+        </span>
+        <span className="set-actions">
+          <button
+            type="button"
+            className="btn small"
+            data-testid={props.testId}
+            aria-label={props.label}
+            disabled={props.locked}
+            onClick={() => setRecording(true)}
+            onBlur={() => setRecording(false)}
+            onKeyDown={(e) => {
+              if (!recording) return
+              e.preventDefault()
+              if (e.key === 'Escape') {
+                setRecording(false)
+                return
+              }
+              const acc = hotkeyFromKey(e)
+              if (acc === null) return
+              setRecording(false)
+              props.onChange(acc)
+            }}
+          >
+            {recording ? 'Press the keys…' : hotkeyLabel(props.value)}
+          </button>
+          {props.value !== null && (
+            <button
+              type="button"
+              className="btn small"
+              data-testid={`${props.testId}-off`}
+              aria-label={`Turn off ${props.label}`}
+              disabled={props.locked}
+              onClick={() => props.onChange(null)}
+            >
+              Turn off
+            </button>
+          )}
+        </span>
+      </div>
+      {props.taken && (
+        <p className="set-note bad set-block" role="alert" data-testid={`${props.testId}-taken`}>
+          That shortcut is taken by another app.
         </p>
       )}
     </div>

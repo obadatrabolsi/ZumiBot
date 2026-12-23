@@ -19,7 +19,7 @@ import {
 import { rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { cleanAgentList, cleanHotkey, type IslandOpenTarget, type IslandSettings } from '@zumibot/shared/island'
+import { cleanAgentList, type IslandOpenTarget, type IslandSettings } from '@zumibot/shared/island'
 import { CHAT_PREFIX } from '@zumibot/shared/appPaths'
 import { safeOpenPath } from '@zumibot/shared/desktop'
 import { cleanChatId, cleanHexColor } from '@zumibot/shared/popout'
@@ -113,6 +113,7 @@ import { createDesktopSync } from './syncDesktop'
 import { wantsSync } from './syncTrigger'
 import { trayMenuTemplate } from './tray'
 import { createVoiceHotkey, type VoiceHotkey } from './voiceHotkey'
+import { applyHotkeys, planHotkeys } from './hotkeyPatch'
 import { startWakeListener } from './wakeListener'
 import { askUnsavedChanges, createWindow, lockToOrigin, showHidden, whenRealScreen, windowBackground, type ShellWindow } from './window'
 import { loadZoom, nextZoom, saveZoom, type ZoomKey } from './zoom'
@@ -201,6 +202,7 @@ let updateAsker: ViewRec | null = null // the view that asked for the update tha
 let updateHold: UpdateHold | null = null
 let displayMedia: ReturnType<typeof createDisplayMedia<Electron.WebContents, Electron.WebFrameMain>> | null = null // made once the app is ready
 let voiceHotkey: VoiceHotkey | null = null // the desk shortcut that starts and stops a voice conversation on the island
+let showHotkey: VoiceHotkey | null = null // the desk shortcut that brings the window to the front, a second instance of the same registrar
 let live: LiveListening | null = null // the wake word's orchestration, made with the island
 // A login start (--hidden) stays out of sight while the server and the network come up.
 let quiet = wantsHidden(process.argv)
@@ -423,6 +425,15 @@ function fromPopout(e: IpcEvent): PopoutWindow | null {
   return isSameOrigin(e.senderFrame.url, p.origin) ? p : null
 }
 
+/** The show shortcut: the window comes forward even from the tray, on the server already selected, and a window already in front stays. */
+function showFromShortcut(): void {
+  showMain('bring')
+  focusContent()
+}
+
+/** Stands in for a shortcut that is not made yet (before the island starts); it never registers. */
+const NO_HOTKEY = { set: () => ({ ok: false }) }
+
 /** The island is home's: Open in ZumiBot selects home, brings the window and, on its app page, opens the chat named. */
 function openMainAt(t: IslandOpenTarget): void {
   const home = homeRec()
@@ -438,6 +449,7 @@ const islandSettings = (origin: string): IslandSettings => {
     agents: agentsFor(p, origin),
     startAtLogin: p.startAtLogin,
     voiceHotkey: p.voiceHotkey,
+    showHotkey: p.showHotkey,
     liveListening: p.liveListening,
     wakeStatus: live?.status() ?? 'off'
   }
@@ -1674,26 +1686,22 @@ function registerIpc(): void {
     const startAtLogin = p['startAtLogin'] as boolean | undefined
     if (p['liveListening'] !== undefined && typeof p['liveListening'] !== 'boolean') throw new Error('Invalid live listening.')
     const liveListening = p['liveListening'] as boolean | undefined
-    // null turns the shortcut off; a string must be a valid accelerator, whatever the page says.
-    const hotkey = p['voiceHotkey'] === undefined ? undefined : p['voiceHotkey'] === null ? null : cleanHotkey(p['voiceHotkey'])
-    if (hotkey === null && p['voiceHotkey'] !== null) throw new Error('Invalid shortcut.')
     const before = loadIslandPrefs(islandFile())
+    // Each shortcut: null turns it off, a string must be a valid accelerator, and the two must differ.
+    const keys = planHotkeys(p, before)
     let next = agents ? withAgents(before, origin, agents) : before
     if (startAtLogin !== undefined) next = { ...next, startAtLogin }
     if (liveListening !== undefined) next = { ...next, liveListening }
-    // A shortcut another app holds is not saved: the old one comes back and the result says so.
-    if (hotkey !== undefined && hotkey !== before.voiceHotkey) {
-      if (!voiceHotkey?.set(hotkey).ok) {
-        voiceHotkey?.set(before.voiceHotkey)
-        return { ...islandSettings(origin), ok: false }
-      }
-      next = { ...next, voiceHotkey: hotkey }
+    // A shortcut another app holds is not saved: the old ones come back and the result says so.
+    if (!applyHotkeys({ voice: voiceHotkey ?? NO_HOTKEY, show: showHotkey ?? NO_HOTKEY }, before, keys)) {
+      return { ...islandSettings(origin), ok: false }
     }
+    next = { ...next, ...keys }
     try {
       saveIslandPrefs(islandFile(), next)
     } catch (err) {
       console.error('saving the island settings failed:', err)
-      voiceHotkey?.set(before.voiceHotkey)
+      applyHotkeys({ voice: voiceHotkey ?? NO_HOTKEY, show: showHotkey ?? NO_HOTKEY }, keys, before)
       throw new Error('Could not save the island settings.')
     }
     if (next.startAtLogin !== before.startAtLogin) applyAutostart(next.startAtLogin)
@@ -1864,8 +1872,14 @@ async function start(): Promise<void> {
     now: Date.now,
     onStatus: (s) => console.log(`live listening: ${s}`) // a state name, never audio or text
   })
+  showHotkey = createVoiceHotkey({
+    register: (acc, cb) => globalShortcut.register(acc, cb),
+    unregister: (acc) => globalShortcut.unregister(acc),
+    onPress: showFromShortcut
+  })
   const prefs = loadIslandPrefs(islandFile())
   if (!voiceHotkey.set(prefs.voiceHotkey).ok) console.error('the voice shortcut could not be registered; another app may hold it')
+  if (!showHotkey.set(prefs.showHotkey).ok) console.error('the show shortcut could not be registered; another app may hold it')
   applyAutostart(prefs.startAtLogin)
   createTray()
   live.setSetting(prefs.liveListening) // starts only once home is connected and its page reports wake support
@@ -1996,6 +2010,8 @@ app.on('will-quit', (e) => {
   desktopUpdater?.dispose()
   voiceHotkey?.dispose()
   voiceHotkey = null
+  showHotkey?.dispose()
+  showHotkey = null
   live?.dispose()
   live = null
   island?.dispose()

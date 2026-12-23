@@ -100,6 +100,7 @@ describe('island drag', () => {
       top: null,
       agents: { [origin]: ['a', 'b', 'c'] },
       voiceHotkey: null,
+      showHotkey: null,
       liveListening: false
     })
     host = createIslandHost({
@@ -211,6 +212,7 @@ describe('island voice', () => {
       top: null,
       agents: { [origin]: agents },
       voiceHotkey: null,
+      showHotkey: null,
       liveListening: false
     })
     host = createIslandHost({
@@ -323,6 +325,7 @@ describe('island wake', () => {
       top: null,
       agents: { [origin]: agents },
       voiceHotkey: null,
+      showHotkey: null,
       liveListening: false
     })
     host = createIslandHost({
@@ -571,6 +574,7 @@ describe('island on macOS (no setShape)', () => {
       top: null,
       agents: { [origin]: ['a', 'b'] },
       voiceHotkey: null,
+      showHotkey: null,
       liveListening: false
     })
     const host = createIslandHost({
@@ -625,6 +629,7 @@ describe('island screen source kind', () => {
       top: null,
       agents: { [origin]: ['a'] },
       voiceHotkey: null,
+      showHotkey: null,
       liveListening: false
     })
     host = createIslandHost({

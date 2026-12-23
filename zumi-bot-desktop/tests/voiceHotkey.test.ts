@@ -11,7 +11,14 @@ describe('cleanHotkey', () => {
     expect(cleanHotkey('alt+ctrl+space')).toBe('Ctrl+Alt+Space')
     expect(cleanHotkey('shift+ctrl+k')).toBe('Ctrl+Shift+K')
   })
+  it('takes the numpad multiply key, which Electron names nummult', () => {
+    expect(cleanHotkey('Ctrl+Shift+nummult')).toBe('Ctrl+Shift+nummult')
+    expect(cleanHotkey('shift+CTRL+NumMult')).toBe('Ctrl+Shift+nummult')
+    expect(cleanHotkey('Ctrl+NUMMULT')).toBe('Ctrl+nummult')
+  })
   it('needs a modifier and exactly one key', () => {
+    expect(cleanHotkey('nummult')).toBeNull()
+    expect(cleanHotkey('Ctrl+nummult+A')).toBeNull()
     expect(cleanHotkey('Space')).toBeNull()
     expect(cleanHotkey('Ctrl')).toBeNull()
     expect(cleanHotkey('Ctrl+Alt')).toBeNull()
@@ -29,7 +36,11 @@ describe('cleanHotkey', () => {
       '',
       'Ctrl+Alt+Space\n',
       'Ctrl+' + 'A'.repeat(40),
-      'Ctrl+AA'
+      'Ctrl+AA',
+      'Ctrl+numadd',
+      'Ctrl+num5',
+      'Ctrl+nummult2',
+      'Ctrl+*'
     ])
       expect(cleanHotkey(bad), bad).toBeNull()
     for (const bad of [null, undefined, 5, {}, ['Ctrl+A']]) expect(cleanHotkey(bad)).toBeNull()

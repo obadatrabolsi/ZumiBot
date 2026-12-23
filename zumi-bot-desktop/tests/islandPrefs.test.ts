@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   DEFAULT_ISLAND_PREFS,
+  DEFAULT_SHOW_HOTKEY,
   agentsFor,
   loadIslandPrefs,
   parseIslandPrefs,
@@ -24,6 +25,7 @@ describe('parseIslandPrefs', () => {
       top: null,
       agents: {},
       voiceHotkey: 'Ctrl+Alt+Space',
+      showHotkey: 'Ctrl+Shift+nummult',
       liveListening: false
     })
   })
@@ -34,6 +36,7 @@ describe('parseIslandPrefs', () => {
       top: null,
       agents: { [O]: ['a'] },
       voiceHotkey: 'Ctrl+Alt+Space',
+      showHotkey: 'Ctrl+Shift+nummult',
       liveListening: false
     })
   })
@@ -44,9 +47,27 @@ describe('parseIslandPrefs', () => {
       top: 120,
       agents: { 'http://b.test': ['x'] },
       voiceHotkey: 'Ctrl+Alt+Space',
+      showHotkey: 'Ctrl+Shift+nummult',
       liveListening: false
     })
     expect(parseIslandPrefs({ top: Infinity }).top).toBeNull()
+  })
+})
+
+describe('showHotkey', () => {
+  it('defaults to Ctrl+Shift+numpad multiply', () => {
+    expect(DEFAULT_SHOW_HOTKEY).toBe('Ctrl+Shift+nummult')
+    expect(parseIslandPrefs({}).showHotkey).toBe('Ctrl+Shift+nummult')
+    expect(parseIslandPrefs({ voiceHotkey: null }).showHotkey).toBe('Ctrl+Shift+nummult') // an older file
+  })
+  it('keeps a valid one, in its clean form, and null (turned off)', () => {
+    expect(parseIslandPrefs({ showHotkey: 'shift+ctrl+k' }).showHotkey).toBe('Ctrl+Shift+K')
+    expect(parseIslandPrefs({ showHotkey: 'CTRL+shift+NUMMULT' }).showHotkey).toBe('Ctrl+Shift+nummult')
+    expect(parseIslandPrefs({ showHotkey: null }).showHotkey).toBeNull()
+  })
+  it('falls back to the default for a value that is not a shortcut', () => {
+    expect(parseIslandPrefs({ showHotkey: 'Space' }).showHotkey).toBe('Ctrl+Shift+nummult')
+    expect(parseIslandPrefs({ showHotkey: 5 }).showHotkey).toBe('Ctrl+Shift+nummult')
   })
 })
 
@@ -86,7 +107,7 @@ describe('island.json', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
   it('round-trips with mode 0600', () => {
-    const p = { v: 1 as const, startAtLogin: false, top: 80, agents: { [O]: ['a', 'b'] }, voiceHotkey: 'Ctrl+Shift+V', liveListening: true }
+    const p = { v: 1 as const, startAtLogin: false, top: 80, agents: { [O]: ['a', 'b'] }, voiceHotkey: 'Ctrl+Shift+V', showHotkey: 'Ctrl+Alt+Z', liveListening: true }
     saveIslandPrefs(file, p)
     expect(loadIslandPrefs(file)).toEqual(p)
     if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600)

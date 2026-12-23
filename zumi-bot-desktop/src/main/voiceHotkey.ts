@@ -15,7 +15,7 @@ export interface VoiceHotkey {
   dispose(): void
 }
 
-/** The desk shortcut for voice: at most one accelerator, always one we registered ourselves, so we only ever unregister our own. */
+/** A desk shortcut (voice's, and a second instance for showing the window): at most one accelerator, always one we registered ourselves, so we only ever unregister our own. */
 export function createVoiceHotkey(d: VoiceHotkeyDeps): VoiceHotkey {
   let current: string | null = null
   const drop = (): void => {

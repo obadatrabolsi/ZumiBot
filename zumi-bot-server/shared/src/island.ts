@@ -38,6 +38,8 @@ export interface IslandSettings {
   startAtLogin: boolean
   /** The global shortcut that starts or stops a voice conversation; null is off. Absent from shells that predate it. */
   voiceHotkey?: string | null
+  /** The global shortcut that brings the window to the front and focuses it; null is off. Absent from shells that predate it. */
+  showHotkey?: string | null
   /** "Live listening": the wake word "Hey Zumi" starts a voice request. Absent from shells that predate it. */
   liveListening?: boolean
   /** Only in what the shell reports back: what the wake word is doing now. */
@@ -114,11 +116,13 @@ export interface IslandSettingsBridge {
 
 const HOTKEY_MAX = 40
 const HOTKEY_MODS = ['Ctrl', 'Alt', 'Shift', 'Super']
-const HOTKEY_KEY = /^(?:[A-Z0-9]|F(?:[1-9]|1[0-2])|SPACE)$/
+const HOTKEY_KEY = /^(?:[A-Z0-9]|F(?:[1-9]|1[0-2])|SPACE|NUMMULT)$/
+/** Keys whose accelerator name is not their upper-case or Title form; Electron documents the numpad ones in lower case. */
+const HOTKEY_KEY_FORM: Record<string, string> = { SPACE: 'Space', NUMMULT: 'nummult' }
 
 /**
  * An Electron accelerator from a short allow-list, in one form (modifiers in the order Ctrl, Alt, Shift, Super, then the
- * key), or null: at least one modifier and exactly one key (A-Z, 0-9, F1-F12 or Space). It reaches the main process from
+ * key), or null: at least one modifier and exactly one key (A-Z, 0-9, F1-F12, Space or the numpad's * as nummult). It reaches the main process from
  * the page and the file, and is handed to the window manager, so nothing outside the grammar passes.
  */
 export function cleanHotkey(v: unknown): string | null {
@@ -131,7 +135,7 @@ export function cleanHotkey(v: unknown): string | null {
     if (mod) {
       if (mods.has(mod)) return null
       mods.add(mod)
-    } else if (key === null && HOTKEY_KEY.test(raw.toUpperCase())) key = raw.toUpperCase() === 'SPACE' ? 'Space' : raw.toUpperCase()
+    } else if (key === null && HOTKEY_KEY.test(raw.toUpperCase())) key = HOTKEY_KEY_FORM[raw.toUpperCase()] ?? raw.toUpperCase()
     else return null
   }
   if (mods.size === 0 || key === null) return null

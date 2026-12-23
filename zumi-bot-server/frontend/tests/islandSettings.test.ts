@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ISLAND_AGENTS_MAX } from '@zumibot/shared/island'
 import type { AgentSummary } from '@zumibot/shared/types'
-import { hotkeyFromKey, livePicks, movePick, pickRows, togglePick, wakeStatusLine } from '../src/state/islandSettings'
+import { hotkeyFromKey, hotkeyLabel, livePicks, movePick, pickRows, togglePick, wakeStatusLine } from '../src/state/islandSettings'
 
 const agent = (name: string, error: string | null = null): AgentSummary => ({
   filePath: `/a/${name}.md`,
@@ -95,6 +95,16 @@ describe('hotkeyFromKey', () => {
     expect(hotkeyFromKey(key('Digit7', { metaKey: true }))).toBe('Super+7')
     expect(hotkeyFromKey(key('F12', { altKey: true }))).toBe('Alt+F12')
   })
+  it('spells the numpad multiply key as the shell wants it', () => {
+    expect(hotkeyFromKey(key('NumpadMultiply', { ctrlKey: true, shiftKey: true }))).toBe('Ctrl+Shift+nummult')
+    expect(hotkeyFromKey(key('NumpadMultiply', { altKey: true }))).toBe('Alt+nummult')
+    expect(hotkeyFromKey(key('NumpadMultiply'))).toBeNull()
+  })
+  it('leaves the other numpad keys and the digit row * alone', () => {
+    expect(hotkeyFromKey(key('NumpadAdd', { ctrlKey: true }))).toBeNull()
+    expect(hotkeyFromKey(key('Numpad5', { ctrlKey: true }))).toBeNull()
+    expect(hotkeyFromKey(key('Digit8', { ctrlKey: true, shiftKey: true }))).toBe('Ctrl+Shift+8')
+  })
   it('is null until it is a whole shortcut', () => {
     expect(hotkeyFromKey(key('Space'))).toBeNull()
     expect(hotkeyFromKey(key('ControlLeft', { ctrlKey: true }))).toBeNull()
@@ -113,5 +123,13 @@ describe('wakeStatusLine', () => {
     expect(wakeStatusLine('off')).toBeNull()
     expect(wakeStatusLine('listening')).toBeNull()
     expect(wakeStatusLine(undefined)).toBeNull()
+  })
+})
+
+describe('hotkeyLabel', () => {
+  it('shows the numpad key as a key on the pad', () => {
+    expect(hotkeyLabel('Ctrl+Shift+nummult')).toBe('Ctrl+Shift+Numpad *')
+    expect(hotkeyLabel('Ctrl+Alt+Space')).toBe('Ctrl+Alt+Space')
+    expect(hotkeyLabel(null)).toBe('Off')
   })
 })

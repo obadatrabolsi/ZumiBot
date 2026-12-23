@@ -46,14 +46,19 @@ export function pickRows(all: readonly string[], agents: readonly AgentSummary[]
 
 /**
  * The shortcut a key press spells, as the shell wants it, or null while it is not a shortcut yet (a modifier alone, no
- * modifier, or a key outside A-Z, 0-9, F1-F12 and Space). The physical key is read (`code`), so a layout or Shift does not change it.
+ * modifier, or a key outside A-Z, 0-9, F1-F12, Space and the numpad's *). The physical key is read (`code`), so a layout or Shift does not change it.
  */
 export function hotkeyFromKey(e: { code: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }): string | null {
-  const m = /^(?:Key([A-Z])|Digit([0-9])|(F(?:[1-9]|1[0-2]))|(Space))$/.exec(e.code)
-  const key = m?.[1] ?? m?.[2] ?? m?.[3] ?? m?.[4]
+  const m = /^(?:Key([A-Z])|Digit([0-9])|(F(?:[1-9]|1[0-2]))|(Space)|(NumpadMultiply))$/.exec(e.code)
+  const key = m?.[5] ? 'nummult' : (m?.[1] ?? m?.[2] ?? m?.[3] ?? m?.[4])
   if (!key) return null
   const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super'].filter(Boolean)
   return cleanHotkey([...mods, key].join('+'))
+}
+
+/** A saved shortcut as the button shows it: the numpad key reads as a key on the pad, off as Off. */
+export function hotkeyLabel(acc: string | null): string {
+  return acc === null ? 'Off' : acc.replace(/\bnummult$/, 'Numpad *')
 }
 
 /** The line under the Live listening switch when it is on but not listening; the other statuses need no words. */
