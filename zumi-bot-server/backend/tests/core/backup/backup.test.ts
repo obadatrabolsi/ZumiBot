@@ -113,7 +113,9 @@ describe('backupScope', () => {
       'whiteboards',
       'quiet-hours.json',
       // The website embeds (their keys and caps) go with a backup, so a restore brings the widgets back.
-      'embeds.json'
+      'embeds.json',
+      // Projects are backed up though never synced: a restore on this machine finds its own repos again.
+      'projects.json'
     ])
       expect(keptHere(top)).toBe(false)
   })

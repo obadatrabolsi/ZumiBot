@@ -2056,6 +2056,32 @@ describe.skipIf(process.platform !== 'linux')('sync', () => {
     expect(push.args.some((a) => a.endsWith(f))).toBe(false)
   })
 
+  it("keeps each machine's projects (projects.json) on that machine, never pulled or pushed", async () => {
+    const f = 'projects.json'
+    for (const home of [pc, vps]) {
+      write(data(home, f), `{"v":1,"projects":[{"id":"p","name":"${home === vps ? 'vps' : 'pc'}","repos":[],"folders":[]}]}\n`)
+      chmodSync(data(home, f), 0o600)
+    }
+    const [pcBefore, vpsBefore] = [readFileSync(data(pc, f), 'utf8'), readFileSync(data(vps, f), 'utf8')]
+    const run = fakeRun()
+    let pulled = false
+    expect(
+      await go(async (cmd: string, args: string[]) => {
+        const result = await run(cmd, args)
+        if (cmd === 'rsync' && args.includes('bot@vps.example:.local/share/zumibot/')) {
+          pulled = true
+          expect(existsSync(join(args.at(-1)!, f))).toBe(false)
+        }
+        return result
+      })
+    ).toBe(0)
+    expect(pulled).toBe(true)
+    expect(readFileSync(data(pc, f), 'utf8')).toBe(pcBefore)
+    expect(readFileSync(data(vps, f), 'utf8')).toBe(vpsBefore)
+    const push = calls.find((c) => c.cmd === 'rsync' && c.args.at(-1)!.endsWith('/incoming/'))!
+    expect(push.args.some((a) => a.endsWith(f))).toBe(false)
+  })
+
   it('keeps push keys and subscriptions on the side that owns them, byte for byte', async () => {
     const files = ['notify-devices.json', 'notify-vapid.json']
     for (const home of [pc, vps])

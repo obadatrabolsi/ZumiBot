@@ -75,6 +75,7 @@ const KEY_EXCLUDE = '/vault.key*'
 // peers.json (the paired servers: this server's id, the sealed tokens it holds, the hashes of the tokens it gave) is per machine, as the
 // vault key that seals it is: never pulled, never pushed.
 // remembering.json (Remembered threads settings, read points, delivery log, held findings and probe spend) is per machine: never pulled, never pushed.
+// projects.json names repos and folders by their paths on that machine, which mean nothing on the other one: never pulled, never pushed.
 const PULL_EXCLUDES = [
   ...LOCAL_ONLY_EXCLUDES.map((p) => `/${p}/`),
   'server.lock',
@@ -88,6 +89,7 @@ const PULL_EXCLUDES = [
   '/channel-tokens.json',
   '/peers.json',
   '/remembering.json',
+  '/projects.json',
   '*.pre-rename',
   KEY_EXCLUDE
 ].map((p) => `--exclude=${p}`)
