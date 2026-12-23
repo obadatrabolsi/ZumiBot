@@ -62,6 +62,7 @@ Docs: `docs/architecture`. Read first; update with changes. New area: doc + inde
 - [Install and setup](docs/architecture/install.md): `setupServer.ts`, `auth/setup*.ts`, `Dockerfile`, `install.sh`
 - [Codex agents](docs/architecture/codex.md): `core/codex/`, `shared/src/engine.ts`, anything engine-aware (`provider: codex`)
 - [Git worktrees](docs/architecture/worktrees.md): `core/git/`, `shared/src/worktree.ts`, `Git{Chip,ChangesPanel}.tsx`, `useGitStatus.ts`, `state/gitStatus.ts`; [conflict radar](docs/architecture/conflict-radar.md): `conflictRadar.ts`
+- [Projects](docs/architecture/projects.md): `core/projects/`, `shared/src/projects.ts`, `state/project{View,Edit,Choice,sStore}.ts`, `Project{Switcher,sDialog}.tsx`
 - [Review loop](docs/architecture/review-loop.md): `core/attempts/`, `core/github/`
 - [Edit, Resend, Fork](docs/architecture/edit-resend-fork.md): `versions.ts`, `fork.ts`, `sessionPoints.ts`, version switcher
 - [Mid-turn messages](docs/architecture/mid-turn-messages.md): `steer.ts`, `sendKeys.ts`; [Undo](docs/architecture/undo-send.md): `undoSend.ts`

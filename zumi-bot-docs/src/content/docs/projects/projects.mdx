@@ -1,0 +1,75 @@
+---
+title: Projects
+description: Group your chats by the repo or folder they work in, switch between projects in the sidebar, and see what runs in the others.
+sidebar:
+  order: 0.5
+---
+
+import { Steps } from '@astrojs/starlight/components'
+
+A project is a filter over the sidebar. You give it a name and one or more folders, and when you choose it, the sidebar shows only the chats and rooms that work there. **All chats** shows everything, as before.
+
+A project never moves, renames or deletes a chat. Making one, changing it or removing it only changes what the sidebar shows.
+
+## What belongs to a project
+
+- **A git repository, with all its worktrees.** When you add a folder that is a git repository, every checkout of it counts: the main folder and every worktree next to it, whatever branch each one is on. A chat in any of them is in the project.
+- **A plain folder, with everything below it.** A folder that is not a repository holds the chats that run in it or in a subfolder.
+- **Chats you start while the project is chosen.** A chat with no folder of its own (a fresh folder, or Zumi Bot) stays in the project it was started from.
+
+A chat belongs by the folder it was started in. If an agent works in a project's repository from a chat started somewhere else, that chat stays outside the project; you still find it under **All chats**.
+
+Website visitor chats, and chats with no folder started under All chats, are in no project.
+
+## Make a project
+
+<Steps>
+
+1. Click the switcher at the top of the sidebar. It says **All chats** until you choose a project.
+
+2. Click **New project…** and pick a folder. Pick a repository's main folder to take in all its worktrees.
+
+3. The project is named after the folder and chosen at once. Rename it with **Edit projects…**.
+
+</Steps>
+
+## Switch between projects
+
+Click the switcher and pick a project, or **All chats**. Your choice is kept for this browser or app window; another device keeps its own.
+
+Inside a project:
+
+- Every agent is still listed, even one with no chats there, so you can start one.
+- An agent's chats are one list, newest first, with no folder headings. Each chat shows its branch, such as `master` or `6110-export`.
+- If you open a chat from search, a notification or the command palette that is not in the project, it shows in the list while it is open, marked **Not in** and the project's name.
+
+## See what runs in other projects
+
+While a project is chosen, the switcher tells you about work outside it:
+
+- **2 elsewhere** with a spinner: replies are running in chats outside this project.
+- **1 waiting elsewhere** with a blue dot: a chat outside this project waits for you, for example for an approval.
+
+Open the switcher to see each project with what runs or waits in it, such as "3 running · 1 waiting", and pick the one you need.
+
+The same marks show on a folded agent and a folded section: a blue dot when something waits for you, else a spinner and the number of running replies, else the unread dot.
+
+## Start a chat in a project
+
+With a project chosen, a new chat starts in the project's folder: the repository's main folder, or the first folder you added. The folder menu lists the project's worktrees first, each with its branch, so you can start in another one. You can still choose any folder.
+
+## Edit or remove a project
+
+Click the switcher, then **Edit projects…**. For each project you can:
+
+- Rename it.
+- Add a folder with **Add folder…**, or take one out with its ✕.
+- Remove the project with **Remove project…**. Its chats stay; only the filter goes. If it was chosen, the sidebar goes back to **All chats**.
+
+## What follows the project
+
+When a project is chosen, these show only its chats: the sidebar, Mission Control, the task board (cards made in or given to one of its chats), the sidebar's message search, and the `#` list in the message box.
+
+These stay the same in every project: the rail and its badges, the Inbox, notifications, and the command palette.
+
+Projects are kept on each computer and server on its own: sync does not carry them, because folder paths differ between machines. They are part of a backup.
