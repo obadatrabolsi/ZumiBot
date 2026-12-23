@@ -64,6 +64,9 @@ import type { AguiLookup } from '../../core/agui/aguiEndpoint'
 import type { AguiTestResult } from '@zumibot/shared/agui'
 import type { AcpTestResult } from '@zumibot/shared/acp'
 import type { SidebarStore } from '../../core/store/sidebarStore'
+import type { ProjectStore } from '../../core/projects/projectStore'
+import type { RepoLookup } from '../../core/projects/repoLookup'
+import type { Project, ProjectWorktree } from '@zumibot/shared/projects'
 import type { RoutineRunner } from '../../core/routines/routineRunner'
 import type { RoutineEditing } from '../../core/routines/routineEditing'
 import type { HistoryStore } from '../../core/history/historyStore'
@@ -329,6 +332,13 @@ export interface HandlerDeps {
     state(): Promise<GhState>
     prs: Pick<PullRequests, 'draftPr' | 'createPr' | 'refreshPr' | 'sendCheck'>
     watcher: Pick<PrWatcher, 'watch' | 'stop'>
+  }
+  /** Projects (projects.md): the list, each folder's repo and a project's worktrees; absent in tests that do not look at them. */
+  projects?: {
+    store: Pick<ProjectStore, 'list' | 'save' | 'remove'>
+    repos: RepoLookup
+    worktrees(p: Project): Promise<ProjectWorktree[]>
+    changed(list: Project[]): void
   }
   /** The Changes panel's list and diffs (`core/git/changes.ts`); absent in tests that do not look at them. */
   gitChanges?: Pick<GitChangesService, 'list' | 'diff'>

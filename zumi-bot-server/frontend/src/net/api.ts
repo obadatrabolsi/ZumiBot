@@ -8,6 +8,7 @@ import type { DesktopBridge, DesktopCursor } from '@zumibot/shared/desktop'
 import type { NotifyClear, NotifyPayload } from '@zumibot/shared/notify'
 import type { RoutinesSnapshot } from '@zumibot/shared/routines'
 import type { SidebarLayout } from '@zumibot/shared/sidebarLayout'
+import type { Project } from '@zumibot/shared/projects'
 import type { TerminalInfo } from '@zumibot/shared/terminals'
 import type { AgentRename, ZumiBotApi, WirePush } from '@zumibot/shared/types'
 import type { VoiceStatus } from '@zumibot/shared/voice'
@@ -91,14 +92,14 @@ export function createApi(
     },
     chats: {
       list: () => call('chats:list'),
-      create: (agentName, cwd) => call('chats:create', agentName, cwd),
+      create: (agentName, cwd, project) => call('chats:create', agentName, cwd, project ?? null),
       createVoice: (agentName) => call('chats:createVoice', agentName),
-      createGroup: (members, cwd, role, mode) => call('chats:createGroup', members, cwd, role, mode),
+      createGroup: (members, cwd, role, mode, project) => call('chats:createGroup', members, cwd, role, mode, project ?? null),
       setRole: (chatId, role) => call('chats:setRole', chatId, role),
       setMembers: (chatId, members) => call('chats:setMembers', chatId, members),
       items: (chatId, before, until) => call('chats:items', chatId, before, until),
       pending: () => call('chats:pending'),
-      search: (query, offset) => call('chats:search', query, offset),
+      search: (query, offset, project) => call('chats:search', query, offset, project ?? null),
       // Settles when the whole agent turn ends, so it is returned untouched (no timeout, no wrapping).
       // Only the arguments in use are sent, so every older call keeps its exact shape.
       send: (chatId, text, attachmentIds, replyTo, messageId, command, steer, picks) =>
@@ -224,6 +225,14 @@ export function createApi(
         o.setBeforeUnload?.(dirty ? (e) => (e.preventDefault(), '') : null)
       },
       onSaveBeforeClose: (cb) => o.desktop?.onSaveBeforeClose(cb) ?? (() => {})
+    },
+    projects: {
+      list: () => call('projects:list'),
+      save: (p) => call('projects:save', p),
+      remove: (id) => call('projects:remove', id),
+      resolve: (path) => call('projects:resolve', path),
+      worktrees: (id) => call('projects:worktrees', id),
+      onChanged: (cb) => rpc.on('projects:changed', (l: Project[]) => cb(l))
     },
     sidebar: {
       get: () => call('sidebar:get'),

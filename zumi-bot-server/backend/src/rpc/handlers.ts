@@ -41,6 +41,7 @@ import { createTerminalHandlers } from './handlers/terminalHandlers'
 import { createRecordingsHandlers } from './handlers/recordingsHandlers'
 import { createRoutinesHandlers } from './handlers/routinesHandlers'
 import { createSidebarHandlers } from './handlers/sidebarHandlers'
+import { createProjectsHandlers } from './handlers/projectsHandlers'
 import { createTodosHandlers } from './handlers/todosHandlers'
 import { createUpdateHandlers } from './handlers/updateHandlers'
 import { createUsageHandlers } from './handlers/usageHandlers'
@@ -117,6 +118,7 @@ export function createHandlers(d: HandlerDeps): Handlers {
     createRoutinesHandlers(d, ctx),
     createSharesHandlers(d),
     createSidebarHandlers(d),
+    createProjectsHandlers(d),
     createTerminalHandlers(d),
     createTodosHandlers(d, ctx),
     createUpdateHandlers(d),

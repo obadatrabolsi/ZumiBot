@@ -870,9 +870,10 @@ export interface ZumiBotApi {
   }
   chats: {
     list(): Promise<ChatMeta[]>
-    create(agentName: string, cwd: string | null): Promise<ChatMeta> // also settings.setLastFolder; null = a new folder under ~/zumibot/cache
+    // also settings.setLastFolder; null = a new folder under ~/zumibot/cache. project: the chosen one (projects.md), stamped on a chat outside its places
+    create(agentName: string, cwd: string | null, project?: string | null): Promise<ChatMeta>
     createVoice(agentName: string): Promise<ChatMeta> // a voice conversation's chat (a Claude agent's, in its last folder)
-    createGroup(members: string[], cwd: string | null, role: string, mode?: 'council'): Promise<ChatMeta> // null = a new folder under ~/zumibot/cache
+    createGroup(members: string[], cwd: string | null, role: string, mode?: 'council', project?: string | null): Promise<ChatMeta> // null = a new folder under ~/zumibot/cache
     setRole(chatId: string, role: string): Promise<ChatMeta>
     setMembers(chatId: string, members: string[]): Promise<ChatMeta>
     // before = the oldest item held, for the page before it; until = an item to reach back to (a jump to an old message)
@@ -882,7 +883,7 @@ export interface ZumiBotApi {
     turnCosts(): Promise<TurnCost[]> // Mission Control: the cost of every chat+agent's current or last turn (in memory; a restart forgets it)
     onTurnCost(cb: (c: TurnCost) => void): () => void // the same, as a turn's cost grows (about twice a second) and when it ends
     pending(): Promise<Record<string, number>> // every running chat's waiting count, as its approvals push gives it (asked chats too); 0s left out
-    search(query: string, offset?: number): Promise<import('./search').SearchResult> // every chat's messages, newest first
+    search(query: string, offset?: number, project?: string | null): Promise<import('./search').SearchResult> // every chat's messages, newest first; project: only its chats
     // replyTo = an agent message's id; messageId = the id the client already shows the message under (stored as it)
     // In a website chat only (chatId, text) is accepted: the owner's reply as Support team, which stops the agent's turn and puts the chat in human mode
     send(
@@ -995,6 +996,14 @@ export interface ZumiBotApi {
     account(): Promise<ClaudeAccount> // shown in the rail's Usage popover; read fresh on every call
     setEditorDirty(dirty: boolean): void
     onSaveBeforeClose(cb: () => Promise<boolean>): () => void // cb returns true when save succeeded
+  }
+  projects: {
+    list(): Promise<import('./projects').Project[]>
+    save(p: import('./projects').ProjectInput): Promise<import('./projects').Project> // no id: a new project
+    remove(id: string): Promise<import('./projects').Project[]> // only the filter goes; no chat changes
+    resolve(path: string): Promise<import('./projects').ResolvedFolder> // a picked folder as a repo or a plain folder
+    worktrees(id: string): Promise<import('./projects').ProjectWorktree[]> // every checkout of the project's repos, main first
+    onChanged(cb: (list: import('./projects').Project[]) => void): () => void
   }
   sidebar: {
     get(): Promise<SidebarLayout>

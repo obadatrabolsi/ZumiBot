@@ -29,6 +29,7 @@ import { splitTodo } from '@zumibot/shared/todos'
 import {
   COMPACT_NOTE_MAX,
   REACTIONS,
+  type ChatWorktree,
   type GitDiffScope,
   type GuestMark,
   type PeerReplyAnswer,
@@ -38,6 +39,7 @@ import {
 import { isChatMode, isEffort } from '@zumibot/shared/chatRun'
 import { ASK_REPLY_MAX } from '@zumibot/shared/agentAsk'
 import { bool, finite, isDir, messageId, str, strings } from '../args'
+import { inProject, placedIn } from '@zumibot/shared/projects'
 import type { HandlerContext } from './context'
 import type { AreaHandlers, HandlerDeps } from './deps'
 
@@ -69,6 +71,7 @@ export type ChatsHandlerDeps = Pick<
   | 'peerReplies'
   | 'picks'
   | 'processes'
+  | 'projects'
   | 'push'
   | 'reads'
   | 'catchUps'
@@ -342,17 +345,37 @@ export function createChatsHandlers(
       if (!caps(engine).bridges) throw new Error(todoRefusal(engine, name))
     }
   }
+  // The chosen project's id, or null; an older tab sends none.
+  const projectId = (v: unknown): string | null => (v === undefined || v === null ? null : str(v, 'project'))
+  // The chat's repo, and the chosen project's id when its folder is in none of the project's places (projects.md).
+  const projectMarks = async (
+    chosen: string | null,
+    cwd: string,
+    worktree?: ChatWorktree
+  ): Promise<{ repo?: string; project?: string }> => {
+    if (!d.projects) return {}
+    const repo = await d.projects.repos.repoOf(cwd)
+    const marks = repo === null ? {} : { repo }
+    if (chosen === null) return marks
+    const p = (await d.projects.store.list()).find((q) => q.id === chosen)
+    return !p || placedIn({ cwd, worktree, ...marks }, p) ? marks : { ...marks, project: p.id }
+  }
   return {
     'chats:list': () => chats.list(),
-    'chats:create': async (agentName, cwd) => {
+    'chats:create': async (agentName, cwd, projectArg) => {
       const name = str(agentName, 'agentName')
+      const chosen = projectId(projectArg)
       const fixed = d.builtInCwd(name)
-      if (fixed) return chats.create(name, fixed)
+      if (fixed) return chats.create(name, fixed, await projectMarks(chosen, fixed))
       // Not remembered as the last folder: the next chat starts in a fresh one too, and a real pick stays the default.
-      if (wantsScratch(cwd)) return chats.create(name, await newScratchFolder(d.home))
+      if (wantsScratch(cwd)) {
+        const scratch = await newScratchFolder(d.home)
+        return chats.create(name, scratch, await projectMarks(chosen, scratch))
+      }
       const dir = str(cwd, 'cwd')
       const w = await isolate(dir, name)
-      const chat = await chats.create(name, w?.cwd ?? dir, w ? { worktree: w.worktree } : undefined)
+      const at = w?.cwd ?? dir
+      const chat = await chats.create(name, at, { ...(w ? { worktree: w.worktree } : {}), ...(await projectMarks(chosen, at, w?.worktree)) })
       // The folder the user picked, never the worktree: the next chat starts from the same pick.
       await settings.setLastFolder(name, dir)
       return chat
@@ -372,7 +395,7 @@ export function createChatsHandlers(
         voice: true
       })
     },
-    'chats:createGroup': async (members, cwd, role, modeArg) => {
+    'chats:createGroup': async (members, cwd, role, modeArg, projectArg) => {
       // An omitted argument arrives as null: JSON turns the client's trailing undefined into one.
       const mode = modeArg ?? undefined
       if (mode !== undefined && mode !== 'council') throw new Error('mode must be council')
@@ -382,11 +405,20 @@ export function createChatsHandlers(
         if (refusal) throw new Error(refusal)
       }
       const list = validateNewGroupMembers(members, await agents.list(), caps)
+      const chosen = projectId(projectArg)
       const extra = mode ? { mode } : {}
-      if (wantsScratch(cwd)) return chats.createGroup(list, await newScratchFolder(d.home), groupRole(role), extra)
+      if (wantsScratch(cwd)) {
+        const scratch = await newScratchFolder(d.home)
+        return chats.createGroup(list, scratch, groupRole(role), { ...extra, ...(await projectMarks(chosen, scratch)) })
+      }
       const dir = str(cwd, 'cwd')
       const w = await isolate(dir, 'room')
-      const chat = await chats.createGroup(list, w?.cwd ?? dir, groupRole(role), { ...(w ? { worktree: w.worktree } : {}), ...extra })
+      const at = w?.cwd ?? dir
+      const chat = await chats.createGroup(list, at, groupRole(role), {
+        ...(w ? { worktree: w.worktree } : {}),
+        ...extra,
+        ...(await projectMarks(chosen, at, w?.worktree))
+      })
       await settings.setLastGroupFolder(dir)
       return chat
     },
@@ -413,10 +445,16 @@ export function createChatsHandlers(
     // Read on every connect: counts live only in memory and are pushed only when they change.
     'chats:pending': () => chatService.pendingCounts(),
     // Every chat's messages, archived and asked ones too; only listed chats, so a chat removed a moment ago never shows.
-    'chats:search': async (query, offset) => {
+    'chats:search': async (query, offset, projectArg) => {
       const q = searchQuery(query)
       const from = searchOffset(offset)
-      const listed = new Set((await chats.list()).map((c) => c.id))
+      const chosen = projectId(projectArg)
+      const all = (await d.projects?.store.list()) ?? []
+      // An unknown project (removed in another tab) searches everything, as the sidebar then shows All.
+      const within = chosen !== null && all.some((p) => p.id === chosen) ? chosen : null
+      const listed = new Set(
+        (await chats.list()).filter((c) => within === null || inProject(c, within, all)).map((c) => c.id)
+      )
       return d.search.search(q, from, (id) => listed.has(id))
     },
     // Deliberately not caught: a rejected send must reach the client so the user sees it.

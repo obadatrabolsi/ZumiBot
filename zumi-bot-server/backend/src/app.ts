@@ -121,6 +121,7 @@ import { wireWelcome } from './wiring/welcome'
 import { wireRewrite } from './wiring/rewrite'
 import { wireChatTitles } from './wiring/chatTitles'
 import { wireProjects } from './wiring/projects'
+import { listProjectWorktrees } from './core/projects/projectWorktrees'
 import { wireCoach } from './wiring/coach'
 import { wireRatings } from './wiring/ratings'
 import { wireTwin } from './wiring/twin'
@@ -402,7 +403,7 @@ export async function startServer(
     }
     const { shares, shareStore } = await wireShares(ctx, { exports: exportSource })
     const { git, worktrees } = wireWorktrees({ runEnv, chats, push })
-    const { stamper } = wireProjects(ctx, { chats, git, push })
+    const { projects, repos, stamper, projectsChanged } = wireProjects(ctx, { chats, git, push })
     const { gitChanges, conflictRadar, stop: stopConflictRadar } = wireConflictRadar(ctx, { chats, git, feed, onPush })
     // Before processes: a deleted chat's removal listener ends its shells too.
     const { terminals, terminalSwitch, terminalConnHandlers } = await wireTerminals(ctx, {
@@ -1268,6 +1269,7 @@ export async function startServer(
       settings,
       sidebar,
       sidebarChanged,
+      projects: { store: projects, repos, worktrees: (p) => listProjectWorktrees(git, p), changed: projectsChanged },
       suggestedRepliesChanged: (on) => hub.broadcast({ event: 'app:suggestedReplies', payload: { on } }),
       chatTitles,
       approvals,

@@ -97,6 +97,10 @@ import {
   type WorkflowsSnapshot
 } from '@zumibot/shared/workflows'
 import type { Problem } from '@zumibot/shared/workflowGraph'
+import { pathKey, type Project } from '@zumibot/shared/projects'
+import { ProjectStore } from '../../src/core/projects/projectStore'
+import type { RepoLookup } from '../../src/core/projects/repoLookup'
+import { isDir } from '../../src/rpc/args'
 
 let dir: string
 let agentsDir: string
@@ -775,6 +779,11 @@ const KEPT = [
   'fs:makeDir',
   'sidebar:get',
   'sidebar:save',
+  'projects:list',
+  'projects:save',
+  'projects:remove',
+  'projects:resolve',
+  'projects:worktrees',
   'terminal:list',
   'approvals:list',
   'approvals:remove',
@@ -5802,5 +5811,127 @@ describe('createHandlers', () => {
       await expect(h['todos:answer']('todo1', [{ id: 'q', text: 'a' }])).rejects.toThrow('No agent has worked on this to-do yet.')
       await expect(h['todos:reply']('todo1', 7)).rejects.toThrow(TypeError)
     })
+  })
+})
+
+describe('projects', () => {
+  let ps: ProjectStore
+  let changed: Project[][]
+  let hp: ReturnType<typeof createHandlers>
+  let repoDirs: Map<string, string> // pathKey of a folder -> the common dir (native case) it reads as
+  let repoTop: string
+  let linked: string
+  let plain: string
+  const fakeRepos: RepoLookup = {
+    commonDir: async (d) => {
+      const k = pathKey(d)
+      for (const [folder, common] of repoDirs) if (k === folder || k.startsWith(folder + (k.includes('\\') ? '\\' : '/'))) return common
+      return (await isDir(d)) ? '' : null
+    },
+    repoOf: async (d) => {
+      const c = await fakeRepos.commonDir(d)
+      return c ? pathKey(c) : c
+    }
+  }
+  beforeEach(async () => {
+    ps = new ProjectStore(dir)
+    changed = []
+    repoTop = join(dir, 'Workiom')
+    linked = join(dir, 'Workiom-6110')
+    plain = join(dir, 'notes')
+    for (const d of [repoTop, linked, plain]) await fs.mkdir(d, { recursive: true })
+    repoDirs = new Map([
+      [pathKey(repoTop), join(repoTop, '.git')],
+      [pathKey(linked), join(repoTop, '.git')]
+    ])
+    hp = createHandlers({
+      ...handlerDeps,
+      projects: {
+        store: ps,
+        repos: fakeRepos,
+        worktrees: async (p) => p.repos.map((r) => ({ repo: r, path: repoTop, branch: 'main', main: true })),
+        changed: (l) => changed.push(l)
+      }
+    })
+  })
+  const repoKey = (): string => pathKey(join(repoTop, '.git'))
+
+  it('projects:save checks the project, stores it and tells every tab', async () => {
+    await expect(hp['projects:save']({ name: '', repos: [], folders: [] })).rejects.toThrow('project must be a project')
+    await expect(hp['projects:save']('nope')).rejects.toThrow(TypeError)
+    const p = (await hp['projects:save']({ name: 'Workiom', repos: [repoKey()], folders: [] })) as Project
+    expect(p).toMatchObject({ name: 'Workiom', repos: [repoKey()], folders: [] })
+    expect(await hp['projects:list']()).toEqual([p])
+    expect(changed).toEqual([[p]])
+  })
+
+  it('projects:remove of an unknown id answers the list unchanged', async () => {
+    const p = (await hp['projects:save']({ name: 'W', repos: [], folders: [] })) as Project
+    expect(await hp['projects:remove']('nope')).toEqual([p])
+    expect(await hp['projects:remove'](p.id)).toEqual([])
+    expect(changed.at(-1)).toEqual([])
+    await expect(hp['projects:remove'](5)).rejects.toThrow(TypeError)
+  })
+
+  it('projects:resolve names a repo after its main folder, from any worktree', async () => {
+    expect(await hp['projects:resolve'](linked)).toEqual({ kind: 'repo', key: repoKey(), name: 'Workiom' })
+  })
+
+  it('projects:resolve makes a plain folder of a folder outside git; a missing one is an error', async () => {
+    expect(await hp['projects:resolve'](plain)).toEqual({ kind: 'folder', key: pathKey(plain), name: 'notes' })
+    await expect(hp['projects:resolve'](join(plain, 'gone'))).rejects.toThrow('Folder not found: gone')
+    await expect(hp['projects:resolve'](5)).rejects.toThrow(TypeError)
+  })
+
+  it('projects:worktrees lists a project, and [] for an unknown one', async () => {
+    const p = (await hp['projects:save']({ name: 'W', repos: [repoKey()], folders: [] })) as Project
+    expect(await hp['projects:worktrees'](p.id)).toEqual([{ repo: repoKey(), path: repoTop, branch: 'main', main: true }])
+    expect(await hp['projects:worktrees']('nope')).toEqual([])
+  })
+
+  it('chats:create stamps repo; with a project it stamps project only when the folder is not in it', async () => {
+    const w = (await hp['projects:save']({ name: 'W', repos: [repoKey()], folders: [] })) as Project
+    const inRepo = (await hp['chats:create']('alpha', linked, w.id)) as ChatMeta
+    expect(inRepo.repo).toBe(repoKey())
+    expect(inRepo.project).toBeUndefined()
+    const scratch = (await hp['chats:create']('alpha', null, w.id)) as ChatMeta
+    expect(scratch).toMatchObject({ repo: '', project: w.id })
+    const builtIn = (await hp['chats:create']('zumi-bot', null, w.id)) as ChatMeta
+    expect(builtIn.project).toBe(w.id)
+    const unknown = (await hp['chats:create']('alpha', plain, 'nope')) as ChatMeta
+    expect(unknown).toMatchObject({ repo: '' })
+    expect(unknown.project).toBeUndefined()
+    await expect(hp['chats:create']('alpha', plain, 5)).rejects.toThrow(TypeError)
+  })
+
+  it('chats:create from an older tab (two args) still works and gets repo', async () => {
+    const c = (await hp['chats:create']('alpha', repoTop)) as ChatMeta
+    expect(c.repo).toBe(repoKey())
+    expect(c.project).toBeUndefined()
+  })
+
+  it('chats:createGroup takes the project as its fifth argument', async () => {
+    agentList = [alpha, { ...alpha, name: 'beta', filePath: '/agents/beta.md' }]
+    const w = (await hp['projects:save']({ name: 'W', repos: [repoKey()], folders: [] })) as Project
+    const room = (await hp['chats:createGroup'](['alpha', 'beta'], plain, '', null, w.id)) as ChatMeta
+    expect(room).toMatchObject({ repo: '', project: w.id })
+    const inRepo = (await hp['chats:createGroup'](['alpha', 'beta'], repoTop, '', null, w.id)) as ChatMeta
+    expect(inRepo.repo).toBe(repoKey())
+    expect(inRepo.project).toBeUndefined()
+  })
+
+  it('chats:search with a project lists only its hits; an unknown project searches all', async () => {
+    const w = (await hp['projects:save']({ name: 'W', repos: [repoKey()], folders: [] })) as Project
+    const inside = (await hp['chats:create']('alpha', repoTop)) as ChatMeta
+    const outside = (await hp['chats:create']('alpha', plain)) as ChatMeta
+    const items = (text: string): ChatItem[] => [{ type: 'user', id: 'u1', text, ts: 1 }]
+    search.note(inside.id, items('deploy here'))
+    search.note(outside.id, items('deploy there'))
+    search.flush()
+    const ids = async (project: unknown): Promise<string[]> =>
+      ((await hp['chats:search']('deploy', undefined, project)) as SearchResult).hits.map((x) => x.chatId).sort()
+    expect(await ids(w.id)).toEqual([inside.id])
+    expect(await ids('nope')).toEqual([inside.id, outside.id].sort())
+    expect(await ids(null)).toEqual([inside.id, outside.id].sort())
   })
 })
