@@ -19,7 +19,7 @@ export function wireProjects(ctx: Pick<WiringContext, 'dataDir' | 'broadcast'>, 
   const repos = makeRepoLookup(needs.git)
   const stamper = new RepoStamper({
     list: () => needs.chats.list(),
-    patchInPlace: (id, fn) => needs.chats.patchInPlace(id, fn),
+    patchManyInPlace: (patches) => needs.chats.patchManyInPlace(patches),
     repoOf: (dir) => repos.repoOf(dir),
     push: (meta) => needs.push({ chatId: meta.id, kind: 'meta', meta })
   })

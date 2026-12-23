@@ -30,6 +30,28 @@ describe('ChatStore created listener', () => {
     expect('repo' in (await store.create('dev', '/r/b'))).toBe(false)
   })
 
+  it('patchManyInPlace patches several chats in one go, keeps updatedAt, skips a null patch and an unknown id', async () => {
+    const store = new ChatStore(dir)
+    store.setCreatedListener(() => {})
+    const a = await store.create('dev', '/r/a')
+    const b = await store.create('dev', '/r/b')
+    const c = await store.create('dev', '/r/c', { repo: 'x' })
+    const fill = (cur: ChatMeta) => (cur.repo === undefined ? { repo: 'k' } : null)
+    const saved = await store.patchManyInPlace(
+      new Map([
+        [a.id, fill],
+        [b.id, fill],
+        [c.id, fill],
+        ['gone', fill]
+      ])
+    )
+    expect(saved.map((m) => m.id).sort()).toEqual([a.id, b.id].sort())
+    expect(await store.get(a.id)).toMatchObject({ repo: 'k', updatedAt: a.updatedAt })
+    expect((await store.get(c.id))?.repo).toBe('x')
+    // What it wrote is on disk: a fresh store reads it back.
+    expect((await new ChatStore(dir).get(b.id))?.repo).toBe('k')
+  })
+
   it('a throwing listener never fails the create', async () => {
     const store = new ChatStore(dir)
     store.setCreatedListener(() => {

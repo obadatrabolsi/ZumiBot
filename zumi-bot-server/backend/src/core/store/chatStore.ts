@@ -318,6 +318,24 @@ export class ChatStore {
     })
   }
 
+  /** patchInPlace for many chats in one write of the index: a backfill over thousands of chats must not rewrite it per chat. */
+  patchManyInPlace(
+    patches: ReadonlyMap<string, (cur: ChatMeta) => Partial<Omit<ChatMeta, 'id' | 'updatedAt'>> | null>
+  ): Promise<ChatMeta[]> {
+    return this.run(async () => {
+      const saved: ChatMeta[] = []
+      const chats = (await this.load()).map((cur) => {
+        const patch = patches.get(cur.id)?.(cur)
+        if (!patch) return cur
+        const next: ChatMeta = { ...cur, ...patch, id: cur.id, updatedAt: cur.updatedAt }
+        saved.push(next)
+        return next
+      })
+      if (saved.length > 0) await this.persist(chats)
+      return saved
+    })
+  }
+
   /** Queues a task at the end; the chat keeps its place in the list. `hold`: the tray is held too, in the same write (never for a Run result). */
   addTask(id: string, task: QueuedTask, hold = false): Promise<ChatMeta> {
     return this.run(async () => {

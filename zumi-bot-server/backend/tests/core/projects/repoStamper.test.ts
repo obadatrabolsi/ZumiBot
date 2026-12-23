@@ -1,31 +1,36 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ChatMeta, ChatWorktree } from '@zumibot/shared/types'
-import { BACKFILL_CONCURRENCY, RepoStamper, type RepoStamperDeps } from '../../../src/core/projects/repoStamper'
+import { BACKFILL_CONCURRENCY, FLUSH_BATCH, RepoStamper, type RepoStamperDeps } from '../../../src/core/projects/repoStamper'
 
 const chat = (id: string, extra: Partial<ChatMeta> = {}): ChatMeta =>
   ({ id, agentName: 'dev', sessionId: null, cwd: `/r/${id}`, title: '', createdAt: 1, updatedAt: 1, inFlight: false, ...extra }) as ChatMeta
 
-// An in-memory store with patchInPlace's contract: the patch keeps updatedAt, a null patch writes nothing.
+// An in-memory store with patchManyInPlace's contract: one write per call, the patch keeps updatedAt, a null patch skips the chat.
 function fakes(chats: ChatMeta[], repoOf: RepoStamperDeps['repoOf']) {
   const byId = new Map(chats.map((c) => [c.id, c]))
   const pushed: ChatMeta[] = []
   const log = vi.fn()
+  const writes: string[][] = []
   const deps: RepoStamperDeps = {
     list: async () => [...byId.values()],
-    patchInPlace: async (id, fn) => {
-      const cur = byId.get(id)
-      if (!cur) return null
-      const patch = fn(cur)
-      if (!patch) return null
-      const next = { ...cur, ...patch, updatedAt: cur.updatedAt }
-      byId.set(id, next)
-      return next
+    patchManyInPlace: async (patches) => {
+      const saved: ChatMeta[] = []
+      for (const [id, fn] of patches) {
+        const cur = byId.get(id)
+        const patch = cur ? fn(cur) : null
+        if (!cur || !patch) continue
+        const next = { ...cur, ...patch, updatedAt: cur.updatedAt }
+        byId.set(id, next)
+        saved.push(next)
+      }
+      writes.push([...patches.keys()])
+      return saved
     },
     repoOf,
     push: (m) => pushed.push(m),
     log
   }
-  return { deps, byId, pushed, log }
+  return { deps, byId, pushed, log, writes }
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0))
@@ -79,6 +84,29 @@ describe('RepoStamper', () => {
     await new RepoStamper(f.deps).start()
     expect(peak).toBe(BACKFILL_CONCURRENCY)
     expect([...f.byId.values()].every((c) => c.repo === 'k')).toBe(true)
+  })
+
+  it(`writes the backfill in batches of ${FLUSH_BATCH}, not once per chat`, async () => {
+    const n = FLUSH_BATCH * 2 + 50
+    const f = fakes(
+      Array.from({ length: n }, (_, i) => chat(`c${i}`)),
+      async () => 'k'
+    )
+    await new RepoStamper(f.deps).start()
+    expect([...f.byId.values()].every((c) => c.repo === 'k')).toBe(true)
+    expect(f.writes.length).toBeLessThanOrEqual(3)
+    expect(f.writes.flat().length).toBe(n)
+    expect(f.pushed).toHaveLength(n)
+  })
+
+  it('a new chat noted alone is written as soon as its lookup ends', async () => {
+    const f = fakes([chat('a')], async () => 'k')
+    const s = new RepoStamper(f.deps)
+    s.note(f.byId.get('a')!)
+    await settle()
+    await settle()
+    expect(f.byId.get('a')?.repo).toBe('k')
+    expect(f.pushed.map((m) => m.id)).toEqual(['a'])
   })
 
   it('a removed worktree is looked up in its source', async () => {
