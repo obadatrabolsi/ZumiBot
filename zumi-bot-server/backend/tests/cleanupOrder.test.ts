@@ -52,6 +52,7 @@ const PUSHED = [
   'memoryWatch',
   'control',
   'search',
+  'projects',
   'usage'
 ]
 const OPTIONAL = new Set(['inputs', 'agentsWatch', 'memoryWatch'])

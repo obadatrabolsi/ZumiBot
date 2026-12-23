@@ -1,0 +1,127 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { ChatMeta, ChatWorktree } from '@zumibot/shared/types'
+import { BACKFILL_CONCURRENCY, RepoStamper, type RepoStamperDeps } from '../../../src/core/projects/repoStamper'
+
+const chat = (id: string, extra: Partial<ChatMeta> = {}): ChatMeta =>
+  ({ id, agentName: 'dev', sessionId: null, cwd: `/r/${id}`, title: '', createdAt: 1, updatedAt: 1, inFlight: false, ...extra }) as ChatMeta
+
+// An in-memory store with patchInPlace's contract: the patch keeps updatedAt, a null patch writes nothing.
+function fakes(chats: ChatMeta[], repoOf: RepoStamperDeps['repoOf']) {
+  const byId = new Map(chats.map((c) => [c.id, c]))
+  const pushed: ChatMeta[] = []
+  const log = vi.fn()
+  const deps: RepoStamperDeps = {
+    list: async () => [...byId.values()],
+    patchInPlace: async (id, fn) => {
+      const cur = byId.get(id)
+      if (!cur) return null
+      const patch = fn(cur)
+      if (!patch) return null
+      const next = { ...cur, ...patch, updatedAt: cur.updatedAt }
+      byId.set(id, next)
+      return next
+    },
+    repoOf,
+    push: (m) => pushed.push(m),
+    log
+  }
+  return { deps, byId, pushed, log }
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 0))
+
+describe('RepoStamper', () => {
+  it('fills repo on chats without it, keeps updatedAt, and pushes each filled chat', async () => {
+    const f = fakes([chat('a'), chat('b')], async (dir) => `key:${dir}`)
+    await new RepoStamper(f.deps).start()
+    expect(f.byId.get('a')).toMatchObject({ repo: 'key:/r/a', updatedAt: 1 })
+    expect(f.byId.get('b')?.repo).toBe('key:/r/b')
+    expect(f.pushed.map((m) => m.id).sort()).toEqual(['a', 'b'])
+  })
+
+  it('leaves chats that already have repo alone, "" included', async () => {
+    const repoOf = vi.fn(async () => 'k')
+    const f = fakes([chat('a', { repo: '' }), chat('b', { repo: 'x' })], repoOf)
+    await new RepoStamper(f.deps).start()
+    expect(repoOf).not.toHaveBeenCalled()
+    expect(f.pushed).toEqual([])
+  })
+
+  it('a null answer leaves the field absent and pushes nothing', async () => {
+    const f = fakes([chat('a')], async () => null)
+    await new RepoStamper(f.deps).start()
+    expect('repo' in f.byId.get('a')!).toBe(false)
+    expect(f.pushed).toEqual([])
+  })
+
+  it('a throwing lookup is logged by chat id and leaves the field absent', async () => {
+    const f = fakes([chat('a')], async () => {
+      throw new Error('boom /secret/path')
+    })
+    await new RepoStamper(f.deps).start()
+    expect('repo' in f.byId.get('a')!).toBe(false)
+    expect(f.log).toHaveBeenCalledTimes(1)
+    expect(String(f.log.mock.calls[0]![0])).toContain('a')
+  })
+
+  it(`runs at most ${BACKFILL_CONCURRENCY} lookups at once`, async () => {
+    let now = 0
+    let peak = 0
+    const f = fakes(
+      Array.from({ length: 10 }, (_, i) => chat(`c${i}`)),
+      async () => {
+        peak = Math.max(peak, ++now)
+        await new Promise((r) => setTimeout(r, 5))
+        now--
+        return 'k'
+      }
+    )
+    await new RepoStamper(f.deps).start()
+    expect(peak).toBe(BACKFILL_CONCURRENCY)
+    expect([...f.byId.values()].every((c) => c.repo === 'k')).toBe(true)
+  })
+
+  it('a removed worktree is looked up in its source', async () => {
+    const repoOf = vi.fn(async () => 'k')
+    const worktree = { root: '/r/w-x', source: '/r/w', folder: '/r/w', branch: 'b', links: [], removed: true } as ChatWorktree
+    const f = fakes([chat('a', { cwd: '/r/w-x', worktree })], repoOf)
+    await new RepoStamper(f.deps).start()
+    expect(repoOf).toHaveBeenCalledWith('/r/w')
+    expect(f.byId.get('a')?.repo).toBe('k')
+  })
+
+  it('note() stamps a new chat once; a chat stamped meanwhile is not overwritten', async () => {
+    let release: () => void = () => {}
+    const repoOf = vi.fn(() => new Promise<string>((r) => (release = () => r('late'))))
+    const f = fakes([chat('a')], repoOf)
+    const s = new RepoStamper(f.deps)
+    s.note(f.byId.get('a')!)
+    s.note(f.byId.get('a')!) // the same chat twice: one lookup
+    await settle()
+    f.byId.set('a', { ...f.byId.get('a')!, repo: 'set-by-create' })
+    release()
+    await settle()
+    await settle()
+    expect(repoOf).toHaveBeenCalledTimes(1)
+    expect(f.byId.get('a')?.repo).toBe('set-by-create')
+    expect(f.pushed).toEqual([])
+    s.note(chat('b', { repo: 'x' })) // already stamped: nothing to do
+    expect(repoOf).toHaveBeenCalledTimes(1)
+  })
+
+  it('stop() drops queued work and patches nothing after', async () => {
+    const pending: (() => void)[] = []
+    const f = fakes(
+      Array.from({ length: 6 }, (_, i) => chat(`c${i}`)),
+      () => new Promise<string>((r) => pending.push(() => r('k')))
+    )
+    const s = new RepoStamper(f.deps)
+    const done = s.start()
+    await settle()
+    s.stop()
+    pending.splice(0).forEach((go) => go())
+    await done
+    expect([...f.byId.values()].some((c) => c.repo !== undefined)).toBe(false)
+    expect(f.pushed).toEqual([])
+  })
+})

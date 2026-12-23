@@ -77,6 +77,7 @@ export class ChatStore {
   private itemsListener: ((chatId: string, items: readonly ChatItem[]) => void) | null = null
   private boardListener: ((file: TodoFile) => void) | null = null
   private removedListener: ((chatId: string) => void) | null = null
+  private createdListener: ((meta: ChatMeta) => void) | null = null
 
   constructor(
     private readonly dataDir: string,
@@ -101,6 +102,19 @@ export class ChatStore {
   /** Told after a chat is removed, by whatever path (a delete, a failed fork or clone); a throwing listener never fails it. */
   setRemovedListener(fn: ((chatId: string) => void) | null): void {
     this.removedListener = fn
+  }
+
+  /** Told after a chat or room is made and saved, by whatever path; a throwing listener never fails the create. */
+  setCreatedListener(fn: ((meta: ChatMeta) => void) | null): void {
+    this.createdListener = fn
+  }
+
+  private tellCreated(meta: ChatMeta): void {
+    try {
+      this.createdListener?.(meta)
+    } catch (err) {
+      console.error('created listener failed', err)
+    }
   }
 
   private tellBoard(file: TodoFile): void {
@@ -194,6 +208,8 @@ export class ChatStore {
       handoff?: RoomHandoff
       engine?: 'codex'
       embed?: ChatMeta['embed']
+      repo?: string
+      project?: string
     }
   ): Promise<ChatMeta> {
     return this.run(async () => {
@@ -214,15 +230,23 @@ export class ChatStore {
         ...(extra?.cardComments ? { cardComments: extra.cardComments } : {}),
         ...(extra?.handoff ? { handoff: extra.handoff } : {}),
         ...(extra?.engine ? { engine: extra.engine } : {}),
-        ...(extra?.embed ? { embed: extra.embed } : {})
+        ...(extra?.embed ? { embed: extra.embed } : {}),
+        ...(extra?.repo !== undefined ? { repo: extra.repo } : {}),
+        ...(extra?.project ? { project: extra.project } : {})
       }
       this.logPath(meta.id)
       await this.persist([...chats, meta])
+      this.tellCreated(meta)
       return meta
     })
   }
 
-  createGroup(members: string[], cwd: string, role = '', extra?: { worktree?: ChatWorktree; mode?: 'council' }): Promise<ChatMeta> {
+  createGroup(
+    members: string[],
+    cwd: string,
+    role = '',
+    extra?: { worktree?: ChatWorktree; mode?: 'council'; repo?: string; project?: string }
+  ): Promise<ChatMeta> {
     return this.run(async () => {
       const chats = await this.load()
       const t = this.now()
@@ -236,10 +260,13 @@ export class ChatStore {
         updatedAt: t,
         inFlight: false,
         group: { members: [...members], sessions: {}, seen: {}, role, active: [], queue: [], ...(extra?.mode ? { mode: extra.mode } : {}) },
-        ...(extra?.worktree ? { worktree: extra.worktree } : {})
+        ...(extra?.worktree ? { worktree: extra.worktree } : {}),
+        ...(extra?.repo !== undefined ? { repo: extra.repo } : {}),
+        ...(extra?.project ? { project: extra.project } : {})
       }
       this.logPath(meta.id)
       await this.persist([...chats, meta])
+      this.tellCreated(meta)
       return meta
     })
   }

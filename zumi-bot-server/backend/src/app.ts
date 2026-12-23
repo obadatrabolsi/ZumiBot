@@ -120,6 +120,7 @@ import { wireCatchUp } from './wiring/catchUp'
 import { wireWelcome } from './wiring/welcome'
 import { wireRewrite } from './wiring/rewrite'
 import { wireChatTitles } from './wiring/chatTitles'
+import { wireProjects } from './wiring/projects'
 import { wireCoach } from './wiring/coach'
 import { wireRatings } from './wiring/ratings'
 import { wireTwin } from './wiring/twin'
@@ -401,6 +402,7 @@ export async function startServer(
     }
     const { shares, shareStore } = await wireShares(ctx, { exports: exportSource })
     const { git, worktrees } = wireWorktrees({ runEnv, chats, push })
+    const { stamper } = wireProjects(ctx, { chats, git, push })
     const { gitChanges, conflictRadar, stop: stopConflictRadar } = wireConflictRadar(ctx, { chats, git, feed, onPush })
     // Before processes: a deleted chat's removal listener ends its shells too.
     const { terminals, terminalSwitch, terminalConnHandlers } = await wireTerminals(ctx, {
@@ -1717,6 +1719,9 @@ export async function startServer(
     // Reads every chat file, so not before listening; it reads through the store's queue, and stops before the lock goes.
     search.start()
     undo.push('search', () => search.stop())
+    // Older chats get their repo in the background: bounded git calls, never in the way of the first page.
+    stamper.start().catch((err) => console.error('projects: the repo backfill failed:', err))
+    undo.push('projects', async () => stamper.stop())
     // The first-start switch-over (keeps what agents had on); a run waits for it at most 10 s (`ready`), then nothing is denied (`offFor` is empty), as before connectors.
     // A failed write is logged by class only. stopRuns stops and awaits it before the lock goes.
     // Then the names of the catalog servers the home folder holds, once the switch-over settles either way.
