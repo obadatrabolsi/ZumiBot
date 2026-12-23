@@ -5,10 +5,14 @@ import {
   dialogKeyAction,
   folderPickerReducer,
   initialPicker,
+  crumbs,
+  isTypedPath,
   joinPath,
   listKeyIndex,
   nextTrapIndex,
+  searchEnter,
   tabbableIndex,
+  typedPath,
   visibleDirs,
   type PickerState
 } from '../src/net/folderPicker'
@@ -88,6 +92,90 @@ describe('joinPath', () => {
     expect(joinPath('/', 'a')).toBe('/a')
     expect(joinPath('/h', 'a')).toBe('/h/a')
   })
+  it('joins Windows paths with a backslash', () => {
+    expect(joinPath('C:\\', 'Users')).toBe('C:\\Users')
+    expect(joinPath('C:\\Users', 'me')).toBe('C:\\Users\\me')
+  })
+})
+
+describe('crumbs', () => {
+  it('splits POSIX paths from /', () => {
+    expect(crumbs('/home/me')).toEqual([
+      { name: '/', path: '/' },
+      { name: 'home', path: '/home' },
+      { name: 'me', path: '/home/me' }
+    ])
+    expect(crumbs('/')).toEqual([{ name: '/', path: '/' }])
+  })
+  it('splits Windows paths from the drive, and UNC paths from the share', () => {
+    expect(crumbs('C:\\Users\\me')).toEqual([
+      { name: 'C:', path: 'C:\\' },
+      { name: 'Users', path: 'C:\\Users' },
+      { name: 'me', path: 'C:\\Users\\me' }
+    ])
+    expect(crumbs('C:\\')).toEqual([{ name: 'C:', path: 'C:\\' }])
+    expect(crumbs('\\\\nas\\share\\x')).toEqual([
+      { name: '\\\\nas\\share', path: '\\\\nas\\share' },
+      { name: 'x', path: '\\\\nas\\share\\x' }
+    ])
+  })
+})
+
+describe('search box', () => {
+  const base = () => at('/h', '/', ['Downloads', 'docs', 'src', '.git', 'mydocs'])
+  const typed = (s: PickerState, text: string) => folderPickerReducer(s, { type: 'query', text })
+
+  it('filters by name, any case, names that start with it first', () => {
+    expect(visibleDirs(typed(base(), 'DOC'))).toEqual(['docs', 'mydocs'])
+    expect(visibleDirs(typed(base(), 'zzz'))).toEqual([])
+    expect(visibleDirs(typed(base(), '.g'))).toEqual(['.git']) // a search for a dot name finds hidden ones
+  })
+
+  it('drops a selection the search hides', () => {
+    let s = folderPickerReducer(base(), { type: 'select', name: 'src' })
+    s = typed(s, 'doc')
+    expect(s.selected).toBeNull()
+    s = folderPickerReducer(s, { type: 'select', name: 'mydocs' })
+    expect(typed(s, 'docs').selected).toBe('mydocs')
+  })
+
+  it('tells a pasted path from a search', () => {
+    for (const p of ['/etc', '~', '~/x', 'C:\\Users', 'c:', 'D:/work', '\\\\nas\\share', '"C:\\My Files"'])
+      expect(isTypedPath(p)).toBe(true)
+    for (const q of ['docs', '', 'my folder']) expect(isTypedPath(q)).toBe(false)
+  })
+
+  it('cleans a typed path: quotes off, bare drive to its root', () => {
+    expect(typedPath('  "C:\\My Files"  ', '/h')).toBe('C:\\My Files')
+    expect(typedPath('d:', '/h')).toBe('d:\\')
+    expect(typedPath('~/x', '/h')).toBe('~/x')
+    expect(typedPath('sub', '/h')).toBe('/h/sub')
+    expect(typedPath('   ', '/h')).toBeNull()
+  })
+
+  it('Enter goes to a typed path, opens the selected or first match, or uses the folder when empty', () => {
+    expect(searchEnter(typed(base(), '/etc'))).toEqual({ type: 'navigate', path: '/etc' })
+    expect(searchEnter(typed(base(), 'doc'))).toEqual({ type: 'navigate', path: '/h/docs' })
+    const sel = folderPickerReducer(typed(base(), 'doc'), { type: 'select', name: 'mydocs' })
+    expect(searchEnter(sel)).toEqual({ type: 'navigate', path: '/h/mydocs' })
+    expect(searchEnter(typed(base(), 'zzz'))).toBeNull()
+    expect(searchEnter(base())).toEqual({ type: 'use' })
+  })
+
+  it('navigating clears the search', () => {
+    expect(folderPickerReducer(typed(base(), 'doc'), { type: 'navigate', path: '/h/docs' }).query).toBe('')
+  })
+
+  it('a folder that is not there keeps the list where it was, with Use still working', () => {
+    let s = folderPickerReducer(base(), { type: 'navigate', path: '/nope' })
+    s = folderPickerReducer(s, { type: 'loadFailed', error: 'Not a folder: /nope' })
+    expect(s.path).toBe('/h')
+    expect(s.loading).toBe(false)
+    expect(s.notice).toBe('Not a folder: /nope')
+    expect(s.error).toBeNull()
+    expect(folderPickerReducer(s, { type: 'use' }).result).toBe('/h')
+    expect(folderPickerReducer(s, { type: 'navigate', path: '/h/src' }).notice).toBeNull()
+  })
 })
 
 describe('listKeyIndex (roving list)', () => {
@@ -159,7 +247,8 @@ describe('FolderPicker markup', () => {
       'folder-picker-hidden',
       'folder-picker-new',
       'folder-picker-use',
-      'folder-picker-cancel'
+      'folder-picker-cancel',
+      'folder-picker-search'
     ])
       expect(html).toContain(`data-testid="${id}"`)
   })

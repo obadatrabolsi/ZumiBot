@@ -184,7 +184,10 @@ export function createApi(
     app: {
       pickFolder: async (agentName) => {
         const start = await call<FolderStart>('app:folderStart', agentName)
-        return start.fixed ? start.path : o.folderPicker(start.path)
+        if (start.fixed) return start.path
+        // The desktop app shows the system dialog for a server on this computer; elsewhere (or an older shell) the in-app picker
+        const native = await o.desktop?.pickFolder?.(start.path).catch(() => null)
+        return native ? native.path : o.folderPicker(start.path)
       },
       newChatFolder: async (agentName) => (await call<FolderStart>('app:folderStart', agentName)).path,
       lastFolder: (agentName) => call('app:lastFolder', agentName),

@@ -40,13 +40,22 @@
   color: var(--fg);
   outline: none;
 }
+/* A chevron, not the path's own separator: the server's paths may be Windows' (C:\x) or POSIX (/x). */
 .folder-picker-crumb + .folder-picker-crumb::before {
-  content: '/';
+  content: '\203A';
   margin-inline-end: 4px;
   color: var(--fg-muted);
 }
-.folder-picker-crumb:first-child + .folder-picker-crumb::before {
-  content: none;
+.folder-picker-search {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 8px;
+}
+.folder-picker-hint {
+  margin: -4px 0 8px;
+  font-size: 12px;
+  color: var(--fg-muted);
 }
 .folder-picker-list {
   height: 240px;

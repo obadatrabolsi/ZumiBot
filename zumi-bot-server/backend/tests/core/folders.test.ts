@@ -27,6 +27,12 @@ describe('listDirs', () => {
     expect((await listDirs(root, '/home/x')).parent).toBe(os.tmpdir())
   })
 
+  it('a leading ~ means home', async () => {
+    await fs.mkdir(join(root, 'sub'))
+    expect((await listDirs('~', root)).path).toBe(root)
+    expect((await listDirs('~/sub', root)).path).toBe(join(root, 'sub'))
+  })
+
   it('null path means home', async () => {
     const r = await listDirs(null, root)
     expect(r.path).toBe(root)

@@ -346,6 +346,33 @@ describe('createApi', () => {
     expect(picker).toHaveBeenCalledWith('/home')
   })
 
+  it("app.pickFolder uses the desktop app's system dialog when the shell offers it", async () => {
+    const { rpc } = fakeRpc()
+    ;(rpc.call as ReturnType<typeof vi.fn>).mockResolvedValue({ fixed: false, path: 'C:\\Users\\me' })
+    const picker = vi.fn()
+    const pickFolder = vi.fn().mockResolvedValueOnce({ path: 'D:\\work' }).mockResolvedValueOnce({ path: null })
+    const api = createApi(rpc, { fetch: vi.fn() as never, desktop: { pickFolder } as never, openWindow: vi.fn(), folderPicker: picker })
+    expect(await api.app.pickFolder('a')).toBe('D:\\work')
+    expect(pickFolder).toHaveBeenCalledWith('C:\\Users\\me')
+    expect(await api.app.pickFolder('a')).toBeNull() // cancelled in the dialog: no second picker
+    expect(picker).not.toHaveBeenCalled()
+  })
+
+  it('app.pickFolder falls back to the in-app picker when the shell declines, fails or is older', async () => {
+    const { rpc } = fakeRpc()
+    ;(rpc.call as ReturnType<typeof vi.fn>).mockResolvedValue({ fixed: false, path: '/home' })
+    const picker = vi.fn().mockResolvedValue('/home/x')
+    for (const desktop of [
+      { pickFolder: vi.fn().mockResolvedValue(null) },
+      { pickFolder: vi.fn().mockRejectedValue(new Error('no handler')) },
+      {}
+    ]) {
+      const api = createApi(rpc, { fetch: vi.fn() as never, desktop: desktop as never, openWindow: vi.fn(), folderPicker: picker })
+      expect(await api.app.pickFolder('a')).toBe('/home/x')
+    }
+    expect(picker).toHaveBeenCalledTimes(3)
+  })
+
   it('app.pickFolder skips the picker when the folder is fixed', async () => {
     const { rpc } = fakeRpc()
     ;(rpc.call as ReturnType<typeof vi.fn>).mockResolvedValue({ fixed: true, path: '/fixed' })

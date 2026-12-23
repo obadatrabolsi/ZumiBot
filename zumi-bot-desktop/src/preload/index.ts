@@ -351,6 +351,11 @@ if (location.protocol === 'file:' && arg('sync-page') === '1') {
     },
     openMission: () => ipcRenderer.send('mission:open'),
     missionOpenChat: (chatId: string) => ipcRenderer.send('mission:openChat', String(chatId)),
+    pickFolder: async (start: string) => {
+      const r = (await ipcRenderer.invoke('desktop:pickFolder', String(start))) as { path?: unknown } | null
+      if (!r || typeof r !== 'object') return null
+      return { path: typeof r.path === 'string' ? r.path : null }
+    },
     screenSourceKind: () => ipcRenderer.invoke('desktop:screenSourceKind') as Promise<'window' | 'monitor' | 'unknown'>,
     agentCursor: (c) => ipcRenderer.send('desktop:agentCursor', c),
     agentApproval: (chatId: string) => ipcRenderer.send('desktop:agentApproval', String(chatId)),

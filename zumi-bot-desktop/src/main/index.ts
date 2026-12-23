@@ -67,6 +67,7 @@ import {
   type UpdateHold
 } from './hereGuard'
 import { createHerePolls } from './herePolls'
+import { dialogStart, nativeFolderAllowed } from './nativeFolder'
 import { createPopoutHost, setPopoutTitleBar, type PopoutHost, type PopoutWindow } from './popouts'
 import { portInUse, startLocalServer, type LocalServer } from './localServer'
 import { saveBeforeRestart, saveEachDirty } from './closeFlow'
@@ -1609,6 +1610,24 @@ function registerIpc(): void {
   })
   ipcMain.on('desktop:notificationClickReady', (e) => {
     fromAppMain(e)?.clickRelay.ready()
+  })
+  // The system folder dialog for a server on this computer; null tells the page to show its own picker instead.
+  let appPickingFolder = false
+  ipcMain.handle('desktop:pickFolder', async (e, start: unknown) => {
+    const r = fromAppMain(e)
+    if (!r || !nativeFolderAllowed(runsHere(r.entry), inWsl) || !shell || shell.win.isDestroyed()) return null
+    if (appPickingFolder) return { path: null } // one dialog at a time; a second ask counts as cancelled
+    appPickingFolder = true
+    try {
+      const res = await dialog.showOpenDialog(shell.win, {
+        title: 'Choose a folder',
+        defaultPath: dialogStart(start, app.getPath('home')),
+        properties: ['openDirectory', 'createDirectory', 'dontAddToRecent']
+      })
+      return { path: res.canceled ? null : (res.filePaths[0] ?? null) }
+    } finally {
+      appPickingFolder = false
+    }
   })
   ipcMain.handle('desktop:openAttachment', (e, url: unknown, name: unknown) => {
     const r = fromApp(e)

@@ -6,9 +6,11 @@ import {
   dialogKeyAction,
   folderPickerReducer,
   initialPicker,
+  isTypedPath,
   joinPath,
   listKeyIndex,
   nextTrapIndex,
+  searchEnter,
   tabbableIndex,
   visibleDirs,
   type FocusKind
@@ -116,14 +118,15 @@ export function FolderPicker({ start, list, makeDir, onResolve }: Props) {
   const live = useRef({ creating: s.creating })
   live.current = { creating: s.creating }
 
+  const search = useRef<HTMLInputElement>(null)
   useEffect(() => {
-    dialog.current?.focus() // like ConfirmDialog's autofocus; the dialog itself so Enter works before the list has loaded
+    search.current?.focus() // typing searches at once; Enter in the empty box uses the folder, as before
   }, [])
 
   useEffect(() => {
     // Keyboard lost with a removed list item (after navigating) lands on the body: bring it back into the dialog
     if (s.loading || document.activeElement !== document.body) return
-    dialog.current?.focus()
+    search.current?.focus()
   }, [s.loading, s.path])
 
   useEffect(() => {
@@ -159,6 +162,24 @@ export function FolderPicker({ start, list, makeDir, onResolve }: Props) {
   }
 
   const dirs = visibleDirs(s)
+  const typed = isTypedPath(s.query)
+  const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>): void => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      e.stopPropagation()
+      const action = searchEnter(s)
+      if (action) dispatch(action)
+    } else if (e.key === 'Escape' && s.query !== '') {
+      e.stopPropagation() // clears the search first; the next Esc closes the picker
+      dispatch({ type: 'query', text: '' })
+    } else if (e.key === 'ArrowDown' && dirs.length > 0) {
+      e.preventDefault()
+      const name = s.selected !== null && dirs.includes(s.selected) ? s.selected : dirs[0]
+      dispatch({ type: 'select', name })
+      dialog.current?.querySelector<HTMLElement>(`[role="option"][data-name="${CSS.escape(name)}"]`)?.focus()
+    }
+  }
+
   return (
     <div className="modal-backdrop folder-picker-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onResolve(null)}>
       <div
@@ -196,17 +217,37 @@ export function FolderPicker({ start, list, makeDir, onResolve }: Props) {
             ))}
           </nav>
         </div>
+        <input
+          ref={search}
+          className="field folder-picker-search"
+          type="text"
+          value={s.query}
+          placeholder="Search this folder, or paste a path"
+          aria-label="Search this folder, or paste a path"
+          spellCheck={false}
+          autoComplete="off"
+          data-testid="folder-picker-search"
+          onChange={(e) => dispatch({ type: 'query', text: e.target.value })}
+          onKeyDown={onSearchKey}
+        />
+        {typed && (
+          <p className="folder-picker-hint" data-testid="folder-picker-go-hint">
+            Press Enter to go to this folder
+          </p>
+        )}
         <FolderList
           dirs={dirs}
           selected={s.selected}
           onSelect={(name) => dispatch({ type: 'select', name })}
           onOpen={(name) => dispatch({ type: 'navigate', path: joinPath(s.path, name) })}
         >
-          {!s.loading && s.error === null && dirs.length === 0 && <li className="folder-picker-empty">No folders here</li>}
+          {!s.loading && s.error === null && dirs.length === 0 && (
+            <li className="folder-picker-empty">{s.query.trim() && !typed ? 'No folders match' : 'No folders here'}</li>
+          )}
         </FolderList>
-        {s.error !== null && (
-          <p className="folder-picker-error" role="alert">
-            {s.error}
+        {(s.error ?? s.notice) !== null && (
+          <p className="folder-picker-error" role="alert" data-testid="folder-picker-error">
+            {s.error ?? s.notice}
           </p>
         )}
         {s.creating && (

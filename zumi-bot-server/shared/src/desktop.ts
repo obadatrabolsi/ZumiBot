@@ -83,6 +83,11 @@ export interface DesktopBridge {
   onAgentCursorStop?(cb: (chatId: string) => void): () => void
   /** Optional like the rest: a card waits to act on the user's own screen, so the app comes forward on that chat. */
   agentApproval?(chatId: string): void
+  /**
+   * Optional like the rest: the system's own folder dialog, opened at `start`. `path` is null when cancelled; the whole
+   * answer is null when the shell will not show it for this server (a hosted or WSL one, whose paths are not this computer's).
+   */
+  pickFolder?(start: string): Promise<{ path: string | null } | null>
   /** Optional like the rest: the desktop app's own update (docs/architecture/updates.md). `install` rejects only when there is nothing to do. */
   desktopUpdate?: {
     status(): Promise<DesktopUpdateStatus>

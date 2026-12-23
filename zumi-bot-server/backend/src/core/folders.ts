@@ -2,9 +2,12 @@ import { promises as fs } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { DirListing } from '@zumibot/shared/types'
 
+// A path typed into the picker may start with `~`, which only a shell expands.
+const withHome = (path: string, home: string): string => (path === '~' ? home : /^~[\\/]/.test(path) ? join(home, path.slice(2)) : path)
+
 /** The folders inside `path` (null = home), hidden ones included, for the folder browser. */
 export async function listDirs(path: string | null, home: string): Promise<DirListing> {
-  const abs = resolve(path ?? home)
+  const abs = resolve(path === null ? home : withHome(path, home))
   const isDir = await fs.stat(abs).then(
     (s) => s.isDirectory(),
     () => false

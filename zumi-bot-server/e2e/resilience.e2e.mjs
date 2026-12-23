@@ -489,6 +489,39 @@ try {
   await picker.waitFor({ state: 'detached', timeout: 5_000 })
   assert((await folderBtn.getAttribute('data-tip')) === join(home, 'beta'), 'Esc changed the chosen folder')
   pass('Esc with no input open closes the picker and keeps the earlier choice')
+
+  await folderBtn.click()
+  await P.locator('[data-testid="new-chat-choose-folder"]').click()
+  await picker.waitFor({ timeout: 10_000 })
+  const search = picker.locator('[data-testid="folder-picker-search"]')
+  assert(await search.evaluate((el) => el === document.activeElement), 'the search box does not have focus')
+  const atPath = (p, n) =>
+    P.waitForFunction(
+      ([p, n]) =>
+        document.querySelector('[data-testid="folder-picker-path"]')?.getAttribute('data-path') === p &&
+        document.querySelectorAll('[data-testid="folder-picker-item"]').length === n,
+      [p, n],
+      { timeout: 10_000 }
+    )
+  await search.fill(join(home, 'nope'))
+  await P.keyboard.press('Enter')
+  await picker.locator('[data-testid="folder-picker-error"]').waitFor({ timeout: 10_000 })
+  assert(!(await picker.locator('[data-testid="folder-picker-use"]').isDisabled()), 'a missing typed path disabled Use')
+  await search.fill(`"${join(home, 'alpha')}"`)
+  await P.keyboard.press('Enter')
+  await atPath(join(home, 'alpha'), 2)
+  pass('a pasted path (quotes and all) takes the picker there; a missing one keeps the folder shown')
+  await P.keyboard.type('CHILD2')
+  await P.waitForFunction(() => {
+    const items = [...document.querySelectorAll('[data-testid="folder-picker-item"]')]
+    return items.length === 1 && items[0].getAttribute('data-name') === 'child2'
+  })
+  await P.keyboard.press('Enter')
+  await atPath(join(home, 'alpha', 'child2'), 0)
+  await P.keyboard.press('Enter')
+  await picker.waitFor({ state: 'detached', timeout: 5_000 })
+  assert((await folderBtn.getAttribute('data-tip')) === join(home, 'alpha', 'child2'), `chosen ${await folderBtn.getAttribute('data-tip')}`)
+  pass('search narrows the list; Enter opens the match, then Enter in the empty box uses the folder')
   // No console or server error is expected anywhere in this suite (a restart closes sockets cleanly)
   const bad = unexpectedErrors(
     harnesses.flatMap((x) => x.errors),
