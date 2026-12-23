@@ -11,6 +11,7 @@ import {
   chatWork,
   chosenProject,
   elsewhereWork,
+  folderInProject,
   markOf,
   projectFolderRows,
   projectWork,
@@ -160,6 +161,18 @@ describe('startFolder', () => {
     expect(startFolder(W, [])).toBe('c:\\r\\workiom')
     expect(startFolder(N, [])).toBe('/home/a/notes')
     expect(startFolder({ ...N, folders: [] }, [])).toBeNull()
+  })
+})
+
+describe('folderInProject', () => {
+  it("holds the project's checkouts and folders, in any case, and below them", () => {
+    expect(folderInProject('C:\\r\\Workiom-6110\\src', W, trees)).toBe(true)
+    expect(folderInProject('c:/r/workiom', W, [])).toBe(true) // the main checkout, before the worktree list loads
+    expect(folderInProject('/home/a/notes/x', N, [])).toBe(true)
+  })
+  it("leaves out another project's folder and a sibling with the same prefix", () => {
+    expect(folderInProject('/home/a/notes', W, trees)).toBe(false)
+    expect(folderInProject('C:\\r\\WorkiomX', W, trees)).toBe(false)
   })
 })
 

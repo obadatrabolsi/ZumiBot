@@ -255,6 +255,7 @@ import {
   chatWork,
   chosenProject,
   elsewhereWork,
+  folderInProject,
   projectFolderRows,
   projectWork,
   startFolder,
@@ -2891,6 +2892,13 @@ export default function App() {
     [board.board, projectChatIds]
   )
   const missionChats = useMemo(() => (projectChatIds ? chats.filter((c) => projectChatIds.has(c.id)) : chats), [chats, projectChatIds])
+  // A new chat's folder picked in another project (or under All) must not carry into this one: the agent would work in
+  // the wrong repo. Cleared on the switch; the next agent click starts in this project's folder.
+  const draftProjectId = project?.id ?? null
+  useEffect(() => {
+    if (project === null) return
+    chatsStore.setNewDraft((prev) => (prev.cwd !== null && !folderInProject(prev.cwd, project, trees) ? { ...prev, cwd: null } : prev))
+  }, [draftProjectId]) // eslint-disable-line react-hooks/exhaustive-deps
   const [projectsDialog, setProjectsDialog] = useState(false)
   const closeProjectsDialog = useCallback(() => setProjectsDialog(false), [])
   const projectFolderList = useMemo(() => projectFolderRows(trees), [trees])

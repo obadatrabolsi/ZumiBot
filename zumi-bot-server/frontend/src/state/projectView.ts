@@ -154,6 +154,16 @@ export function startFolder(project: Project, trees: readonly ProjectWorktree[])
   return project.folders[0] ?? null
 }
 
+/**
+ * Whether a picked folder is one of the project's own: a listed worktree, the repo's main checkout or a plain folder, or
+ * below one. A draft's folder from another project fails it, so a switch never sends an agent into the wrong repo.
+ */
+export function folderInProject(cwd: string, project: Project, trees: readonly ProjectWorktree[]): boolean {
+  const key = pathKey(cwd)
+  const homes = [...trees.map((t) => t.path), ...project.repos.flatMap((r) => repoMainFolder(r) ?? []), ...project.folders]
+  return homes.some((h) => isUnder(key, pathKey(h)))
+}
+
 /** The new chat's folder list in a project: each worktree with its branch, main first, the rest in git's order. */
 export function projectFolderRows(trees: readonly ProjectWorktree[]): { cwd: string; branch: string | null; main: boolean }[] {
   const rows = trees.map((t) => ({ cwd: t.path, branch: t.branch, main: t.main }))
