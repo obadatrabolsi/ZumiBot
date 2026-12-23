@@ -52,7 +52,22 @@
 }
 .markdown ul,
 .markdown ol {
-  padding-left: 22px;
+  padding-inline-start: 22px;
+}
+/* Direction: textDirection.ts puts dir on each block, so bullets, quote bars and table columns follow the language.
+   Sides here are logical (inline-start), and a block starts on its own side wherever a parent aligns its text. */
+.markdown :is(p, li, blockquote, h1, h2, h3, h4, h5, h6) {
+  text-align: start;
+}
+/* Inside an Arabic line, a link, a chip and math keep their own order: a URL's last slash or a handle's @ would
+   otherwise jump to the other end. plaintext is an isolate that takes the direction of its own first letter; a chip
+   and math are the same in every language. */
+.markdown a {
+  unicode-bidi: plaintext;
+}
+.markdown :is(.mention, .katex) {
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 .markdown li + li {
   margin-top: 4px;
@@ -265,8 +280,8 @@
   overflow-y: hidden;
 }
 .markdown blockquote {
-  padding-left: 10px;
-  border-left: 3px solid var(--border);
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--border);
   color: var(--fg-muted);
 }
 /* A table's cells need width more than its lines need shortness, so its bubble may span the whole column. */

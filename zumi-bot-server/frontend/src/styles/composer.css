@@ -121,8 +121,9 @@
 .sent-text > :last-child {
   margin-bottom: 0;
 }
-/* Each block takes its direction from its first strong letter, so Arabic lines read right to left. */
-:is(.composer-input, .sent-text, .markdown, .bubble.user) :is(p, li, blockquote, h1, h2, h3, h4, h5, h6),
+/* Each block takes its direction from its first strong letter, so Arabic lines read right to left. A rendered reply
+   (.markdown) is not in this list: textDirection.ts sets its blocks' dir from their words. */
+:is(.composer-input, .sent-text, .bubble.user) :is(p, li, blockquote, h1, h2, h3, h4, h5, h6),
 .bubble.user {
   unicode-bidi: plaintext;
   text-align: start;

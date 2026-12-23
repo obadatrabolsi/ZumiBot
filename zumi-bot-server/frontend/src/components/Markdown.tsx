@@ -13,6 +13,7 @@ import { foreignHref } from '../state/fleet'
 import { findAgent } from '../state/groupChat'
 import { inlineMarkdownProps } from '../state/inlineMarkdown'
 import { miniAppSourceFromNode, shouldRenderMiniApp, type MiniAppScopeValue } from '../state/miniApps'
+import { rehypeDirection } from '../state/textDirection'
 import { shouldRenderWhiteboard, whiteboardSourceFromNode, type WhiteboardScopeValue } from '../state/whiteboard'
 import { imageItem, viewer } from '../state/viewer'
 import { MarkdownTable } from './MarkdownTable'
@@ -231,8 +232,8 @@ const liveNoImageComponents = { ...liveComponents, img: AltText } as Components
 const inlineComponents = { ...inlineMarkdownProps.components, a: markdownComponents.a } as Components
 const inlinePlugins = [remarkGfm]
 
-// errorColor lands in a style attribute, so the theme token works there.
-const rehypePlugins: Options['rehypePlugins'] = [[rehypeKatex, { errorColor: 'var(--error)' }]]
+// errorColor lands in a style attribute, so the theme token works there. Direction first: it reads math as code.
+const rehypePlugins: Options['rehypePlugins'] = [rehypeDirection, [rehypeKatex, { errorColor: 'var(--error)' }]]
 
 // Memoized: parsing is the costly part of a render, and a long chat would re-parse every message on each keystroke or delta.
 // `commands` (a comment's): each `/name` it runs, to the agent whose color it takes ('' for none); keep it memoized.
