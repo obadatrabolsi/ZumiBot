@@ -14,7 +14,8 @@ const AX = resolve('/tmp/agents-x')
 let tmp: string
 
 beforeEach(async () => {
-  tmp = await fs.mkdtemp(join(os.tmpdir(), 'zumibot-zumi-bot-'))
+  // Real path: the file names the folder ensureZumiBot resolves (macOS's tmpdir is itself a link).
+  tmp = await fs.realpath(await fs.mkdtemp(join(os.tmpdir(), 'zumibot-zumi-bot-')))
 })
 
 afterEach(async () => {
@@ -428,6 +429,20 @@ describe('zumiBot', () => {
     await fs.writeFile(join(tmp, 'zumi-bot.md'), 'junk')
     expect(await ensureZumiBot(tmp)).toBe(true)
     expect(await fs.readFile(join(tmp, 'zumi-bot.md'), 'utf8')).toBe(zumiBotContent(tmp))
+  })
+
+  // Two servers whose agents folders are one folder (a profile's agents linked to the default's) once rewrote the file
+  // for ever, each naming its own path and each woken by the other's write.
+  it('ensureZumiBot names the real folder, so a linked agents folder leaves the file alone', async () => {
+    const real = join(tmp, 'real')
+    const link = join(tmp, 'link')
+    await fs.mkdir(real)
+    await fs.symlink(real, link, 'junction')
+    expect(await ensureZumiBot(real)).toBe(true)
+    const writer = vi.fn(async () => {})
+    expect(await ensureZumiBot(link, writer)).toBe(false)
+    expect(writer).not.toHaveBeenCalled()
+    expect(await fs.readFile(join(real, 'zumi-bot.md'), 'utf8')).toBe(zumiBotContent(real))
   })
 
   it('ensureZumiBot leaves an identical file alone', async () => {

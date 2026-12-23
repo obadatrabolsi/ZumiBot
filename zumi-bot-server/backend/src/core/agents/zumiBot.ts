@@ -397,8 +397,11 @@ export async function ensureZumiBot(
   writer: (path: string, data: string) => Promise<void> = writeFileAtomic
 ): Promise<boolean> {
   await fs.mkdir(agentsDir, { recursive: true })
-  const path = join(agentsDir, `${ZUMI_BOT_NAME}.md`)
-  const want = zumiBotContent(agentsDir)
+  // The real folder: two servers on one folder through a link (a profile sharing the default's agents) must want the
+  // same text, or each rewrites it naming its own path and the other's watcher answers, for ever.
+  const real = await fs.realpath(agentsDir).catch(() => agentsDir)
+  const path = join(real, `${ZUMI_BOT_NAME}.md`)
+  const want = zumiBotContent(real)
   try {
     if ((await fs.readFile(path, 'utf8')) === want) return false
   } catch {
