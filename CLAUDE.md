@@ -20,7 +20,7 @@ npm run bump:patch # bump every workspace + a CHANGELOG section (:minor, :major,
 npm run desktop:check # computer use: programs found or missing
 ```
 
-[E2E suites, probes and the Codex smoke run](docs/architecture/e2e.md). After every Claude Code update run `npm run e2e` (it checks the hidden `--resume-session-at`/`--fork-session` flags edit and resend use), `probe:sandbox` and `probe:embed`. `npm run sync` and the Sync window: [Deploy and sync](docs/architecture/deploy-and-sync.md).
+[E2E, probes, Codex smoke](docs/architecture/e2e.md). After every Claude Code update run `npm run e2e` (checks hidden `--resume-session-at`/`--fork-session` flags edit and resend use), `probe:sandbox` and `probe:embed`. `npm run sync`: [Deploy and sync](docs/architecture/deploy-and-sync.md).
 
 ## Layout
 
@@ -61,8 +61,7 @@ Docs: `docs/architecture`. Read first; update with changes. New area: doc + inde
 - [Deploy and sync](docs/architecture/deploy-and-sync.md): `zumi-bot-server/deploy/`, desktop `sync*.ts`
 - [Install and setup](docs/architecture/install.md): `setupServer.ts`, `auth/setup*.ts`, `Dockerfile`, `install.sh`
 - [Codex agents](docs/architecture/codex.md): `core/codex/`, `shared/src/engine.ts`, anything engine-aware (`provider: codex`)
-- [Git worktrees](docs/architecture/worktrees.md): `core/git/`, `shared/src/worktree.ts`, `Git{Chip,ChangesPanel}.tsx`, `useGitStatus.ts`, `state/gitStatus.ts`; [conflict radar](docs/architecture/conflict-radar.md): `conflictRadar.ts`
-- [Projects](docs/architecture/projects.md): `core/projects/`, `shared/src/projects.ts`, `state/project{View,Edit,Choice,sStore}.ts`, `Project{Switcher,sDialog}.tsx`
+- [Git worktrees](docs/architecture/worktrees.md): `core/git/`, `shared/src/worktree.ts`, `Git{Chip,ChangesPanel}.tsx`, `useGitStatus.ts`, `state/gitStatus.ts`; [conflict radar](docs/architecture/conflict-radar.md): `conflictRadar.ts`; [projects](docs/architecture/projects.md)
 - [Review loop](docs/architecture/review-loop.md): `core/attempts/`, `core/github/`
 - [Edit, Resend, Fork](docs/architecture/edit-resend-fork.md): `versions.ts`, `fork.ts`, `sessionPoints.ts`, version switcher
 - [Mid-turn messages](docs/architecture/mid-turn-messages.md): `steer.ts`, `sendKeys.ts`; [Undo](docs/architecture/undo-send.md): `undoSend.ts`
