@@ -18,6 +18,7 @@ import {
   applySetNaming,
   applySetReply,
   applySetToolsOpen,
+  applyShowAgentStart,
   applyUpsertChat,
   createChatsStore,
   createInitialChatsState,
@@ -1037,5 +1038,18 @@ describe('createChatsStore', () => {
       'chats:1|items:1|stream:|app:0'
     ])
     unsub()
+  })
+})
+
+describe('applyShowAgentStart', () => {
+  it('a new start screen takes the fallback folder; the same agent keeps the folder already picked', () => {
+    const empty = createInitialChatsState()
+    expect(applyShowAgentStart(empty, 'developer', 'C:\\r\\Workiom').newDraft.cwd).toBe('C:\\r\\Workiom')
+    const picked = { ...empty, newDraft: { ...empty.newDraft, agentName: 'developer', cwd: 'D:\\x' } }
+    expect(applyShowAgentStart(picked, 'developer', 'C:\\r\\Workiom').newDraft.cwd).toBe('D:\\x')
+    // Another agent starts from the fallback, not the last agent's folder.
+    expect(applyShowAgentStart(picked, 'writer', 'C:\\r\\Workiom').newDraft.cwd).toBe('C:\\r\\Workiom')
+    // No fallback (All chats): as before.
+    expect(applyShowAgentStart(picked, 'writer').newDraft.cwd).toBeNull()
   })
 })

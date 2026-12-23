@@ -248,7 +248,19 @@ import { useGitStatus } from './useGitStatus'
 import { projectsStore, useProjects } from './useProjects'
 import { readChosenProject, writeChosenProject } from './state/projectChoice'
 import { newProjectInput } from './state/projectEdit'
-import { chatWork, chosenProject, elsewhereWork, projectWork, sumWork, viewChats } from './state/projectView'
+import { ProjectsDialog } from './components/ProjectsDialog'
+import {
+  boardInProject,
+  chatIdsIn,
+  chatWork,
+  chosenProject,
+  elsewhereWork,
+  projectFolderRows,
+  projectWork,
+  startFolder,
+  sumWork,
+  viewChats
+} from './state/projectView'
 import { useProjectWorktrees } from './net/useProjectWorktrees'
 import { useConflicts } from './useConflicts'
 import { desktopApprovalPending } from './state/desktopView'
@@ -1273,12 +1285,14 @@ export default function App() {
               (g) => g.worktree,
               () => null
             )
-      const unused = isolated === null ? undefined : reusableChat(latest.current.chats, agentName, cwd, isolated)
+      // In a project only its own chats are reused: an empty chat made under All may sit outside it.
+      const reusable = viewChats(latest.current.chats, project, projectList.projects, null).chats
+      const unused = isolated === null ? undefined : reusableChat(reusable, agentName, cwd, isolated)
       if (unused) {
         openChat(unused.id)
         return unused.id
       }
-      const meta = await api.chats.create(agentName, cwd)
+      const meta = await api.chats.create(agentName, cwd, project?.id ?? null)
       // After async create RPC (DefaultLane), keep chats/chatViews and view in one render so ChatView mounts with its meta immediately.
       flushSync(() => {
         chatsStore.chatCreated(meta)
@@ -1297,7 +1311,7 @@ export default function App() {
   const showAgentStart = (agentName: string): void => {
     // openAgentChat can reach here after async calls (DefaultLane); keep newDraft and start view in one render.
     flushSync(() => {
-      chatsStore.showAgentStart(agentName)
+      chatsStore.showAgentStart(agentName, project ? startFolder(project, trees) : null)
       navigationStore.setView({ kind: 'start' })
     })
   }
@@ -1824,7 +1838,7 @@ export default function App() {
     creating.current = true
     let meta: ChatMeta
     try {
-      meta = await api.chats.createGroup(target.members, target.cwd, target.role, target.mode)
+      meta = await api.chats.createGroup(target.members, target.cwd, target.role, target.mode, project?.id ?? null)
     } catch (e) {
       report(e)
       return
@@ -1846,6 +1860,9 @@ export default function App() {
     flushSync(() => {
       navigationStore.setView({ kind: 'empty' })
       chatsStore.enterGroupMode()
+      // In a project a new room starts in its folder, as a new chat does; the user can still pick another or none.
+      const start = project ? startFolder(project, trees) : null
+      if (start !== null) chatsStore.setNewDraft((prev) => (prev.cwd === null ? { ...prev, cwd: start } : prev))
     })
   }
 
@@ -2864,7 +2881,19 @@ export default function App() {
   const elsewhere = elsewhereWork(livePlain, project, projectList.projects, approvals)
   const totalWork = sumWork(livePlain.map((c) => chatWork(c, approvals)))
   const trees = useProjectWorktrees(project, connection === 'connected', project ? (work[project.id]?.running ?? 0) : 0)
+  // The project's chats, archived ones too (a card's task chat may be archived): the board and the # list follow them.
+  const projectChatIds = useMemo(
+    () => (project ? chatIdsIn(chats, project, projectList.projects) : null),
+    [chats, project, projectList.projects]
+  )
+  const projectBoard = useMemo(
+    () => (board.board && projectChatIds ? boardInProject(board.board, projectChatIds) : board.board),
+    [board.board, projectChatIds]
+  )
+  const missionChats = useMemo(() => (projectChatIds ? chats.filter((c) => projectChatIds.has(c.id)) : chats), [chats, projectChatIds])
   const [projectsDialog, setProjectsDialog] = useState(false)
+  const closeProjectsDialog = useCallback(() => setProjectsDialog(false), [])
+  const projectFolderList = useMemo(() => projectFolderRows(trees), [trees])
   // New project…: a folder picked, read by the server as a repo or a plain folder, saved, and chosen.
   const newProject = async (): Promise<void> => {
     try {
@@ -2896,8 +2925,8 @@ export default function App() {
   )
   // What the `#` list offers: the sidebar's chats (it drops archived ones and the open one itself) and every card on the board.
   const refSource = useMemo(
-    () => ({ chats: listedChats(chats, agents), cards: board.board ? [...board.board.open, ...board.board.done] : [] }),
-    [chats, agents, board.board]
+    () => ({ chats: listedChats(missionChats, agents), cards: projectBoard ? [...projectBoard.open, ...projectBoard.done] : [] }),
+    [missionChats, agents, projectBoard]
   )
   const railActive: RailEntry =
     settings !== null ? 'settings' : inboxPage !== null ? 'inbox' : todosPage !== null ? 'todos' : archive ? 'archived' : mode
@@ -3071,7 +3100,7 @@ export default function App() {
     return (
       <>
         <MissionControl
-          chats={chats}
+          chats={missionChats}
           views={chatViews}
           costs={turnCosts}
           agents={agents}
@@ -3589,7 +3618,7 @@ export default function App() {
                       />
                     ) : todosPage !== null ? (
                       <TodoBoard
-                        board={board.board}
+                        board={projectBoard}
                         agents={agents}
                         chats={chats}
                         approvals={approvals}
@@ -3708,6 +3737,8 @@ export default function App() {
                         onAddFiles={(files, origin) => addFiles('new', files, origin)}
                         onPickFiles={() => pickFiles('new')}
                         onRemoveFile={(fileKey) => removeDraftFile('new', fileKey)}
+                        projectFolders={projectFolderList}
+                        projectName={project?.name ?? null}
                       />
                     )}
                   </div>
@@ -4023,7 +4054,7 @@ export default function App() {
               <ViewerHost />
               {missionPage !== null && (
                 <MissionControl
-                  chats={chats}
+                  chats={missionChats}
                   views={chatViews}
                   costs={turnCosts}
                   agents={agents}
@@ -4039,6 +4070,15 @@ export default function App() {
                   digest={welcomeDigest}
                   onOpen={openWelcomeTarget}
                   onDismiss={() => void api.welcome.dismiss().catch(() => {})}
+                />
+              )}
+              {projectsDialog && (
+                <ProjectsDialog
+                  projects={projectList.projects}
+                  onSaved={projectsStore.saved}
+                  onRemoved={projectsStore.removed}
+                  onClose={closeProjectsDialog}
+                  onError={report}
                 />
               )}
               {todosPage === null && (

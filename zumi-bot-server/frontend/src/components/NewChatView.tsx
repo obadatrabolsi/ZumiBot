@@ -58,6 +58,7 @@ import { ModelPicker } from './ModelPicker'
 import { ChoicePicker } from './ChoicePicker'
 import { RoleChip } from './RoleMenu'
 import { RunPicker } from './RunPicker'
+import { pathKey } from '@zumibot/shared/projects'
 
 const PROMPT = 'Describe a task or ask a question'
 
@@ -100,6 +101,9 @@ interface Props {
   onAddFiles: (files: File[], origin: 'paste' | 'drop') => void
   onPickFiles: () => void
   onRemoveFile: (key: string) => void
+  /** The chosen project's checkouts, listed first in the folder menu under its name; empty under All. */
+  projectFolders?: { cwd: string; branch: string | null; main: boolean }[]
+  projectName?: string | null
 }
 
 /**
@@ -127,7 +131,9 @@ export function NewChatView({
   files,
   onAddFiles,
   onPickFiles,
-  onRemoveFile
+  onRemoveFile,
+  projectFolders = [],
+  projectName = null
 }: Props) {
   const [menu, setMenu] = useState<Menu | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
@@ -168,7 +174,9 @@ export function NewChatView({
           : PICK_AGENT_REASON
   // The Council switch's own words: a refusal blocks Send (groupBlockedReason), a same-engine warning does not.
   const councilNote = councilNoteFor(group && draft.council, draft.members, agents)
-  const folders = recentFolders(agents, chats)
+  // Recent leaves out what the project's own list already shows.
+  const projectKeys = new Set(projectFolders.map((f) => pathKey(f.cwd)))
+  const folders = recentFolders(agents, chats).filter((cwd) => !projectKeys.has(pathKey(cwd)))
   // The first message starts the session, so the picker previews any command's model; a pick here becomes the chat's.
   const modelView = group
     ? null
@@ -505,6 +513,27 @@ export function NewChatView({
             ))
           ) : (
             <>
+              {projectName !== null && projectFolders.length > 0 && (
+                <>
+                  <div className="menu-label">{projectName}</div>
+                  {projectFolders.map((f) => (
+                    <button
+                      key={f.cwd}
+                      type="button"
+                      role="menuitem"
+                      data-tip={f.cwd}
+                      data-testid="new-chat-project-folder"
+                      data-cwd={f.cwd}
+                      onClick={() => choose({ cwd: f.cwd })}
+                    >
+                      <FolderIcon />
+                      <span className="picker-text">{folderName(f.cwd)}</span>
+                      {f.branch !== null && <span className="folder-path">{f.branch}</span>}
+                    </button>
+                  ))}
+                  <div className="menu-sep" role="separator" />
+                </>
+              )}
               {folders.length > 0 && (
                 <>
                   <div className="menu-label">Recent</div>

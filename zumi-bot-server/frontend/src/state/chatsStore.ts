@@ -358,9 +358,10 @@ export function applyEnterGroupMode(state: ChatsState): ChatsState {
 }
 
 // The agent start screen keeps the draft's text and, for the same agent, its folder; it never opens the folder dialog.
-export function applyShowAgentStart(state: ChatsState, agentName: string): ChatsState {
+/** `fallbackCwd`: the chosen project's start folder, for a start screen that has none picked yet. */
+export function applyShowAgentStart(state: ChatsState, agentName: string, fallbackCwd: string | null = null): ChatsState {
   const prev = state.newDraft
-  const cwd = prev.agentName === agentName ? prev.cwd : null
+  const cwd = prev.agentName === agentName && prev.cwd !== null ? prev.cwd : fallbackCwd
   if (prev.mode === 'single' && prev.agentName === agentName && prev.cwd === cwd) return state
   return { ...state, newDraft: { ...prev, mode: 'single', agentName, cwd } }
 }
@@ -593,7 +594,7 @@ export interface ChatsStore {
   setNewDraft(next: NewChatDraft | ((prev: NewChatDraft) => NewChatDraft)): void
   leaveGroupMode(): void
   enterGroupMode(): void
-  showAgentStart(agentName: string): void
+  showAgentStart(agentName: string, fallbackCwd?: string | null): void
   clearNewGit(): void
   refreshNewGit(cwd: string): Promise<void>
   draftsSnapshot(): Record<string, string>
@@ -892,7 +893,7 @@ export function createChatsStore(deps: ChatsStoreDeps): ChatsStore {
     setNewDraft: (next) => set(applySetNewDraft(state, next)),
     leaveGroupMode: () => set(applyLeaveGroupMode(state)),
     enterGroupMode: () => set(applyEnterGroupMode(state)),
-    showAgentStart: (agentName) => set(applyShowAgentStart(state, agentName)),
+    showAgentStart: (agentName, fallbackCwd = null) => set(applyShowAgentStart(state, agentName, fallbackCwd)),
     clearNewGit: () => set(applyNewGit(state, null)),
     refreshNewGit,
     draftsSnapshot: () => draftsSnapshot(state)

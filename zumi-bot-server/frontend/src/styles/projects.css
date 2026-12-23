@@ -114,3 +114,57 @@
 .section-running {
   margin-left: 6px;
 }
+
+/* Edit projects… */
+.project-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.project-block:last-child {
+  border-bottom: none;
+}
+.project-places {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.project-place {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0;
+}
+.project-place-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+}
+.project-place-tag {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--bg-hover);
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+.project-actions,
+.project-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.project-confirm > span {
+  font-size: 12px;
+}
+.projects-empty {
+  color: var(--fg-muted);
+}
