@@ -65,6 +65,9 @@ import { RepeatableItems } from './MakeRepeatableMenu'
 import { AIM_GRACE_MS, aimsAtSubmenu, type Point } from '../state/submenuAim'
 import { canMakeRepeatable, repeatableKinds, type RepeatablePick } from '../state/makeRepeatable'
 import { MessageHits } from './MessageHits'
+import { ProjectSwitcher } from './ProjectSwitcher'
+import type { Project, ProjectWorktree } from '@zumibot/shared/projects'
+import { agentWork, branchOf, type WorkCount } from '../state/projectView'
 import { api } from '../api'
 import { CHANNEL_LABELS, CHANNEL_PLATFORMS, type ChannelPlatform } from '@zumibot/shared/channels'
 import { errorMessage } from '../errors'
@@ -80,6 +83,8 @@ const COLLAPSED_FOLDERS_KEY = 'zumibot.collapsedFolders'
 const PINNED_FOLDER_KEY = '\npinned'
 // The Website section folds like a folder, and is remembered the same way.
 const WEBSITE_FOLDER_KEY = '\nwebsite'
+// Inside a project an agent's chats are one flat list, folded and paged under this key (a newline, as the keys above).
+const PROJECT_LIST_KEY = '\nproject'
 // A dragged agent or group carries its layout key under this type: it can move between sections.
 const ITEM_TYPE = 'application/x-zumibot-item'
 // A dragged section header carries the section id.
@@ -226,6 +231,20 @@ interface Props {
   connected: boolean
   /** A message hit: opens its chat at that message, which the query's words light. */
   onOpenMessage: (hit: SearchHit, query: string) => void
+  /** The chosen project; null = All chats. `chats` and `websiteChats` are already its view (projects.md). */
+  project: Project | null
+  projects: Project[]
+  /** The open chat, listed though it is not in `project`: its row says so. */
+  outsideChatId: string | null
+  /** The chosen project's worktrees: the rows' branch chips. */
+  trees: ProjectWorktree[]
+  /** projectWork, every chat's work (All chats), and the work outside `project`: the switcher's marks. */
+  work: Record<string, WorkCount>
+  total: WorkCount
+  elsewhere: WorkCount
+  onChooseProject: (id: string | null) => void
+  onNewProject: () => void
+  onEditProjects: () => void
 }
 
 export function Sidebar(p: Props) {
@@ -401,6 +420,10 @@ export function Sidebar(p: Props) {
   const entryPending = (e: Entry): boolean =>
     e.kind === 'group' ? hasPending(e.row.chat.id) : agentHasPending(p.chats, e.node.agent.name, p.pendingByChat)
   const entryUnread = (e: Entry): boolean => (e.kind === 'group' ? isUnread(e.row.chat) : agentHasUnread(p.chats, e.node.agent.name))
+  const entryRunning = (e: Entry): boolean =>
+    e.kind === 'group'
+      ? e.row.chat.inFlight && !hasPending(e.row.chat.id)
+      : agentWork(e.node.agent.name, p.chats, p.pendingByChat).running > 0
 
   const renameField = (chat: ChatMeta) => (
     <input
@@ -602,27 +625,43 @@ export function Sidebar(p: Props) {
             <path d="M3.5 7.75a4.5 4.5 0 0 0 9 0M8 12.25v2" />
           </svg>
         )}
-        {chat.worktree && (
-          <svg
-            className="branch-mark"
-            viewBox="0 0 24 24"
-            role="img"
-            aria-label={`Branch ${chat.worktree.branch}`}
-            data-testid="chat-row-branch"
-            data-tip={chat.worktree.branch}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M6 3v12" />
-            <circle cx="18" cy="6" r="3" />
-            <circle cx="6" cy="18" r="3" />
-            <path d="M18 9a9 9 0 0 1-9 9" />
-          </svg>
-        )}
+        {p.project !== null
+          ? (() => {
+              const branch = branchOf(chat, p.trees)
+              return (
+                branch !== null && (
+                  <span className="chat-row-branch-chip" data-testid="chat-row-branch-chip" data-tip={branch}>
+                    {branch}
+                  </span>
+                )
+              )
+            })()
+          : chat.worktree && (
+              <svg
+                className="branch-mark"
+                viewBox="0 0 24 24"
+                role="img"
+                aria-label={`Branch ${chat.worktree.branch}`}
+                data-testid="chat-row-branch"
+                data-tip={chat.worktree.branch}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M6 3v12" />
+                <circle cx="18" cy="6" r="3" />
+                <circle cx="6" cy="18" r="3" />
+                <path d="M18 9a9 9 0 0 1-9 9" />
+              </svg>
+            )}
         <span className="row-text">{titleOf(chat)}</span>
+        {p.project !== null && chat.id === p.outsideChatId && (
+          <span className="chat-row-outside" data-testid="chat-row-outside">
+            Not in {p.project.name}
+          </span>
+        )}
         {mutedMark(chat)}
         {terminalMark(chat)}
         {chatStatus(chat)}
@@ -786,6 +825,9 @@ export function Sidebar(p: Props) {
     const open = valid && (forceOpen || expanded.has(agent.name))
     const selected = agent.filePath === p.selectedAgentPath || (!open && agent.name === selectedChatAgent)
     const key = agentKey(agent.name)
+    // A folded agent says what runs inside it: the approval badge, else a spinner and count, else the icon's unread dot.
+    const pending = !open && agentHasPending(p.chats, agent.name, p.pendingByChat)
+    const running = !open && !pending ? agentWork(agent.name, p.chats, p.pendingByChat).running : 0
     return (
       <div key={agent.filePath} className={'agent-block' + itemClass(key, section)} data-item-key={key}>
         <div className={selected ? 'agent-line on' : 'agent-line'}>
@@ -814,7 +856,7 @@ export function Sidebar(p: Props) {
               size={32}
             />
             {/* Unread sits on the icon, the approval badge at the row's end: same blue, so the place tells them apart. */}
-            {!open && !agentHasPending(p.chats, agent.name, p.pendingByChat) && agentHasUnread(p.chats, agent.name) && (
+            {!open && !pending && running === 0 && agentHasUnread(p.chats, agent.name) && (
               <span className="unread-dot" role="status" aria-label="Unread chats" data-tip="Unread chats" data-testid="agent-unread-dot" />
             )}
             <span className="agent-text">
@@ -831,7 +873,7 @@ export function Sidebar(p: Props) {
               )}
             </span>
             {!valid && <span aria-label="Agent file has an error">⚠</span>}
-            {!open && agentHasPending(p.chats, agent.name, p.pendingByChat) && (
+            {pending && (
               <span
                 className="approval-badge compact"
                 role="status"
@@ -839,6 +881,18 @@ export function Sidebar(p: Props) {
                 data-tip="Approval needed"
                 data-testid="agent-approval-badge"
               />
+            )}
+            {running > 0 && (
+              <span
+                className="agent-running"
+                role="status"
+                aria-label={`${running} running`}
+                data-tip={`${running} running`}
+                data-testid="agent-running"
+              >
+                <span className="spinner" />
+                <span className="agent-running-count">{running}</span>
+              </span>
             )}
           </button>
           <div className="row-actions">
@@ -881,59 +935,61 @@ export function Sidebar(p: Props) {
             {/* The built-in agent always runs in its own folder, so its chats sit straight under it. So do an agent's
                 chats that all share one folder: a header naming it would be a third level for nothing (the chat's folder
                 chip still names it). The wrapper stays, for its data-cwd and Show more. */}
-            {agent.builtIn
-              ? folderChats(folderKey(agent.name, ''), flatChats(folders), displayName(agent.name))
-              : folders.length === 1
-                ? folders.map((folder) => (
-                    <div key={folder.cwd} className="folder single" data-testid="folder" data-cwd={folder.cwd}>
-                      {folderChats(folderKey(agent.name, folder.cwd), folder.chats, folder.name)}
-                    </div>
-                  ))
-                : folders.map((folder) => {
-                    const key = folderKey(agent.name, folder.cwd)
-                    // A search opens every folder, as it does sections.
-                    const folded = !searchActive && collapsedFolders.has(key)
-                    return (
-                      <div key={folder.cwd} className={folded ? 'folder collapsed' : 'folder'} data-testid="folder" data-cwd={folder.cwd}>
-                        <div className="folder-line">
-                          <button
-                            type="button"
-                            className="folder-label"
-                            data-testid="folder-toggle"
-                            aria-expanded={!folded}
-                            aria-label={folded ? `Expand ${folder.name}` : `Collapse ${folder.name}`}
-                            data-tip={isScratchRoot(folder.cwd) ? undefined : folder.cwd}
-                            disabled={searchActive}
-                            onClick={() => toggleFolder(key)}
-                          >
-                            <Glyph name="chevron" />
-                            <FolderIcon />
-                            <span className="folder-name">{folder.name}</span>
-                            {folded && folder.chats.some((c) => isUnread(c) && !inSightFolded(c)) && (
-                              <span
-                                className="unread-dot"
-                                role="status"
-                                aria-label="Unread chats"
-                                data-tip="Unread chats"
-                                data-testid="folder-unread-dot"
-                              />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            className="row-action add"
-                            data-testid="folder-new-chat"
-                            aria-label={`New chat in ${folder.name}`}
-                            data-tip={isScratchRoot(folder.cwd) ? 'New chat with no folder' : `New chat in ${folder.cwd}`}
-                            onClick={() => p.onNewChat(agent.name, isScratchRoot(folder.cwd) ? 'none' : { cwd: folder.cwd })}
-                          >
-                            <Glyph name="plus" />
-                          </button>
-                        </div>
-                        {folder.chats.length > 0 && folderChats(key, folder.chats, folder.name, folded)}
+            {p.project !== null
+              ? folderChats(folderKey(agent.name, PROJECT_LIST_KEY), flatChats(folders), displayName(agent.name))
+              : agent.builtIn
+                ? folderChats(folderKey(agent.name, ''), flatChats(folders), displayName(agent.name))
+                : folders.length === 1
+                  ? folders.map((folder) => (
+                      <div key={folder.cwd} className="folder single" data-testid="folder" data-cwd={folder.cwd}>
+                        {folderChats(folderKey(agent.name, folder.cwd), folder.chats, folder.name)}
                       </div>
-                    )
-                  })}
+                    ))
+                  : folders.map((folder) => {
+                      const key = folderKey(agent.name, folder.cwd)
+                      // A search opens every folder, as it does sections.
+                      const folded = !searchActive && collapsedFolders.has(key)
+                      return (
+                        <div key={folder.cwd} className={folded ? 'folder collapsed' : 'folder'} data-testid="folder" data-cwd={folder.cwd}>
+                          <div className="folder-line">
+                            <button
+                              type="button"
+                              className="folder-label"
+                              data-testid="folder-toggle"
+                              aria-expanded={!folded}
+                              aria-label={folded ? `Expand ${folder.name}` : `Collapse ${folder.name}`}
+                              data-tip={isScratchRoot(folder.cwd) ? undefined : folder.cwd}
+                              disabled={searchActive}
+                              onClick={() => toggleFolder(key)}
+                            >
+                              <Glyph name="chevron" />
+                              <FolderIcon />
+                              <span className="folder-name">{folder.name}</span>
+                              {folded && folder.chats.some((c) => isUnread(c) && !inSightFolded(c)) && (
+                                <span
+                                  className="unread-dot"
+                                  role="status"
+                                  aria-label="Unread chats"
+                                  data-tip="Unread chats"
+                                  data-testid="folder-unread-dot"
+                                />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              className="row-action add"
+                              data-testid="folder-new-chat"
+                              aria-label={`New chat in ${folder.name}`}
+                              data-tip={isScratchRoot(folder.cwd) ? 'New chat with no folder' : `New chat in ${folder.cwd}`}
+                              onClick={() => p.onNewChat(agent.name, isScratchRoot(folder.cwd) ? 'none' : { cwd: folder.cwd })}
+                            >
+                              <Glyph name="plus" />
+                            </button>
+                          </div>
+                          {folder.chats.length > 0 && folderChats(key, folder.chats, folder.name, folded)}
+                        </div>
+                      )
+                    })}
           </div>
         )}
       </div>
@@ -1008,6 +1064,14 @@ export function Sidebar(p: Props) {
                       aria-label="Approval needed"
                       data-tip="Approval needed"
                       data-testid="section-approval-badge"
+                    />
+                  ) : !open && entries.some(entryRunning) ? (
+                    <span
+                      className="spinner section-running"
+                      role="status"
+                      aria-label="Running"
+                      data-tip="Running"
+                      data-testid="section-running"
                     />
                   ) : (
                     !open &&
@@ -1254,6 +1318,16 @@ export function Sidebar(p: Props) {
           <Glyph name="close" />
         </button>
       </div>
+      <ProjectSwitcher
+        project={p.project}
+        projects={p.projects}
+        work={p.work}
+        total={p.total}
+        elsewhere={p.elsewhere}
+        onChoose={p.onChooseProject}
+        onNew={p.onNewProject}
+        onEdit={p.onEditProjects}
+      />
       <nav
         className={(drag?.item ? 'agent-list moving' : 'agent-list') + (fileOver ? ' pack-drop' : '')}
         aria-label="Agents"
@@ -1354,6 +1428,7 @@ export function Sidebar(p: Props) {
             agents={p.agents}
             connected={p.connected}
             openedKey={openedHit !== null && openedHit.startsWith(`${p.selectedChatId}/`) ? openedHit : null}
+            project={p.project?.id ?? null}
             onOpen={(hit) => {
               setOpenedHit(hitKey(hit))
               p.onOpenMessage(hit, query)

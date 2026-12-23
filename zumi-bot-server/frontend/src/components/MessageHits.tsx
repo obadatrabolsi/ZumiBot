@@ -14,12 +14,14 @@ interface Props {
   connected: boolean
   /** The hit last opened from here, drawn as selected. */
   openedKey: string | null
+  /** The chosen project's id: hits only from its chats. null = every chat. */
+  project: string | null
   onOpen: (hit: SearchHit) => void
 }
 
 /** The sidebar search's message hits from the server's index, under the agents and chats whose names match. */
-export function MessageHits({ query, chats, agents, connected, openedKey, onOpen }: Props) {
-  const search = useMessageSearch(query, connected)
+export function MessageHits({ query, chats, agents, connected, openedKey, project, onOpen }: Props) {
+  const search = useMessageSearch(query, connected, project)
   // The day labels move at midnight; a minute is fine-grained enough.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {

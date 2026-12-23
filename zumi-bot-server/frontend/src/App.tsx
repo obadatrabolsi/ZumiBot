@@ -245,6 +245,11 @@ import { explainText } from './state/reply'
 import { explainFileText, filesCount, withFileQuote } from './state/filesPanel'
 import { isChatView, isOpenBrowser, isOpenDesktop, panelLive, pendingHandoff, shownSide, type LiveView } from './state/sidePanel'
 import { useGitStatus } from './useGitStatus'
+import { projectsStore, useProjects } from './useProjects'
+import { readChosenProject, writeChosenProject } from './state/projectChoice'
+import { newProjectInput } from './state/projectEdit'
+import { chatWork, chosenProject, elsewhereWork, projectWork, sumWork, viewChats } from './state/projectView'
+import { useProjectWorktrees } from './net/useProjectWorktrees'
 import { useConflicts } from './useConflicts'
 import { desktopApprovalPending } from './state/desktopView'
 import { screenPending } from './state/screenShare'
@@ -574,6 +579,7 @@ export default function App() {
   const resync = useCallback((first: boolean) => {
     loadAccount()
     routinesStore.resync(quiet)
+    projectsStore.resync(quiet)
     const open = latest.current.view.kind === 'chat' ? latest.current.view.chatId : null
     chatsStore.resync(first, open, quiet)
     if (first) appStatusStore.loadFirst(quiet)
@@ -2844,6 +2850,33 @@ export default function App() {
   const live = liveChats(chats)
   // A website visitor's chat sits in the sidebar's Website section only, never in the agents' lists (the unread dots still count it).
   const { plain: livePlain, website: liveWebsite } = splitEmbedChats(live)
+  // The chosen project filters the sidebar and the views that follow it (projects.md); this device keeps the choice.
+  const projectList = useProjects()
+  const [chosenProjectId, setChosenProjectId] = useState(() => readChosenProject(localStorage))
+  const chooseProject = useCallback((id: string | null): void => {
+    writeChosenProject(localStorage, id)
+    setChosenProjectId(id)
+  }, [])
+  const project = chosenProject(chosenProjectId, projectList.projects, projectList.loaded)
+  const openChatId = view.kind === 'chat' ? view.chatId : null
+  const projectView = viewChats(livePlain, project, projectList.projects, openChatId)
+  const work = projectWork(livePlain, projectList.projects, approvals)
+  const elsewhere = elsewhereWork(livePlain, project, projectList.projects, approvals)
+  const totalWork = sumWork(livePlain.map((c) => chatWork(c, approvals)))
+  const trees = useProjectWorktrees(project, connection === 'connected', project ? (work[project.id]?.running ?? 0) : 0)
+  const [projectsDialog, setProjectsDialog] = useState(false)
+  // New project…: a folder picked, read by the server as a repo or a plain folder, saved, and chosen.
+  const newProject = async (): Promise<void> => {
+    try {
+      const path = await api.app.pickFolder(null)
+      if (path === null) return
+      const saved = await api.projects.save(newProjectInput(await api.projects.resolve(path)))
+      projectsStore.saved(saved)
+      chooseProject(saved.id)
+    } catch (e) {
+      report(e)
+    }
+  }
   // What a to-do card reads: every chat (an archived task chat is still there), the approval counts, and a way to its chat.
   // Memoized so card rows do not redraw on every streamed token; `navigate` reads only refs, so an older one is the same.
   // A card's link clicked outside the board (a chat's message, a card ask) opens the card over the page, which stays put;
@@ -3305,8 +3338,8 @@ export default function App() {
                   open={navOpen}
                   onClose={closeNav}
                   agents={agents}
-                  chats={livePlain}
-                  websiteChats={liveWebsite}
+                  chats={projectView.chats}
+                  websiteChats={project ? [] : liveWebsite}
                   pendingByChat={approvals}
                   terminalCounts={terminalCounts}
                   selectedChatId={view.kind === 'chat' ? view.chatId : null}
@@ -3350,6 +3383,16 @@ export default function App() {
                   allChats={chats}
                   connected={connection === 'connected'}
                   onOpenMessage={openMessage}
+                  project={project}
+                  projects={projectList.projects}
+                  outsideChatId={projectView.outside}
+                  trees={trees}
+                  work={work}
+                  total={totalWork}
+                  elsewhere={elsewhere}
+                  onChooseProject={chooseProject}
+                  onNewProject={() => void newProject()}
+                  onEditProjects={() => setProjectsDialog(true)}
                 />
               )}
               {navOpen && <div className="nav-backdrop" data-testid="nav-backdrop" onClick={closeNav} />}

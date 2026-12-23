@@ -17,9 +17,9 @@ export interface MessageSearch {
 /**
  * The server's message hits for the sidebar's search box: asked once typing pauses, for a query that holds a word. An
  * answer for an older query never lands; a next page adds to what is listed. While the server is still indexing, the
- * first page is asked again until it is done, so older chats' hits fill in.
+ * first page is asked again until it is done, so older chats' hits fill in. `project` keeps the hits to that project's chats.
  */
-export function useMessageSearch(query: string, connected: boolean): MessageSearch {
+export function useMessageSearch(query: string, connected: boolean, project: string | null = null): MessageSearch {
   const [hits, setHits] = useState<SearchHit[]>([])
   const [result, setResult] = useState<SearchResult | null>(null)
   const [loading, setLoading] = useState(false)
@@ -39,7 +39,7 @@ export function useMessageSearch(query: string, connected: boolean): MessageSear
     if (!active) return
     let timer: ReturnType<typeof setTimeout> | undefined
     const ask = (): void => {
-      api.chats.search(q, 0).then(
+      api.chats.search(q, 0, project).then(
         (r) => {
           if (mine !== seq.current) return
           // A retry while indexing replaces the first page; pages added meanwhile are dropped with it.
@@ -57,14 +57,14 @@ export function useMessageSearch(query: string, connected: boolean): MessageSear
     }
     timer = setTimeout(ask, SEARCH_DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [q, active])
+  }, [q, active, project])
 
   const more = useCallback(() => {
     if (paging.current || !result?.more || hits.length > SEARCH_OFFSET_MAX) return
     const mine = seq.current
     paging.current = true
     setLoading(true)
-    api.chats.search(q, hits.length).then(
+    api.chats.search(q, hits.length, project).then(
       (r) => {
         if (mine !== seq.current) return
         paging.current = false
@@ -79,7 +79,7 @@ export function useMessageSearch(query: string, connected: boolean): MessageSear
         setFailed(true)
       }
     )
-  }, [q, result, hits.length])
+  }, [q, result, hits.length, project])
 
   return { hits, result, loading, failed, more }
 }

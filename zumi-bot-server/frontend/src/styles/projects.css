@@ -1,0 +1,116 @@
+/* Projects (projects.md): the switcher at the top of the sidebar, and the project view's row marks. */
+
+.project-switcher {
+  position: relative;
+  flex: none;
+  padding: 8px 10px 4px;
+}
+.project-switcher-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.project-switcher-button:hover,
+.project-switcher-button.open {
+  background: var(--bg-hover);
+}
+.project-switcher-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.project-switcher-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.project-switcher-mark,
+.project-running,
+.agent-running {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+.project-switcher-chevron {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--fg-muted);
+}
+/* Under its button, as wide as the sidebar column; not the fixed spot the row menus take. */
+.menu.project-menu {
+  position: absolute;
+  top: 100%;
+  left: 10px;
+  right: 10px;
+  width: auto;
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+}
+.menu .project-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.project-option-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.project-option-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.project-option-line {
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+/* The row's branch in a project, in place of the branch icon. */
+.chat-row-branch-chip {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--bg-hover);
+  color: var(--fg-muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+.chat-row-outside {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-style: italic;
+}
+.agent-running-count {
+  font-variant-numeric: tabular-nums;
+}
+.section-running {
+  margin-left: 6px;
+}
