@@ -2,6 +2,11 @@
 
 What changed in each ZumiBot release, newest first. The release notes on GitHub come from here.
 
+## v0.8.5 — 2026-12-24
+
+- Every Claude model in every model picker: the chat's, Agent Studio's, a command's and a workflow step's. **Fable**, **Opus**, **Sonnet** and **Haiku** each run the newest model of their family, so Fable 5.2 and Opus 5.6 are there now and later releases arrive by themselves. To stay on one version, pick it from the list: Fable 5.2, Opus 5.6, Sonnet 5.6, Haiku 5.5 and the older ones still offered. In Agent Studio that list is **Pin a version…** beside the model buttons.
+- Costs are estimated for the new models, and Sonnet 5.5's cache reads now count at their real price, $0.10 per million tokens instead of $0.20.
+
 ## v0.8.4 — 2026-12-24
 
 - Projects: group your repositories and folders into named projects and pick one from the switcher at the top of the sidebar. Inside a project the sidebar lists only its chats, as one list per agent with each chat's branch beside it, and Mission Control, the task board, message search and the `#` list follow it. A chat joins a project by the folder it was started in, every worktree of a repository included, so nothing needs to be filed by hand. The switcher shows when agents run or wait for you in other projects, and folded agents and sections now show a spinner while they work. New chats start in the project's main checkout. Make and edit projects from the switcher; **All chats** shows everything as before.
