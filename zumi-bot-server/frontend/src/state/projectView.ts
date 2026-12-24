@@ -118,13 +118,24 @@ export function switcherMark(elsewhere: WorkCount): { kind: 'waiting' | 'running
   return null
 }
 
-/** A folded agent's mark: its own chats, and rooms where it is the one at work (as agentIsWorking). */
-export function agentWork(agentName: string, chats: readonly ChatMeta[], pending: Record<string, number>): WorkCount {
-  return sumWork(
-    chats
-      .filter((c) => (c.group ? c.group.active.some((t) => t.agent === agentName) : c.agentName === agentName))
-      .map((c) => chatWork(c, pending))
-  )
+/**
+ * Each folded agent's mark: its own chats, and rooms where it is the one at work (as agentIsWorking). One pass over the
+ * chats for every agent, since the sidebar asks for each agent on every render.
+ */
+export function workByAgent(chats: readonly ChatMeta[], pending: Record<string, number>): Map<string, WorkCount> {
+  const out = new Map<string, WorkCount>()
+  for (const c of chats) {
+    const w = chatWork(c, pending)
+    const names = c.group ? new Set(c.group.active.map((t) => t.agent)) : [c.agentName]
+    for (const n of names) out.set(n, sumWork([out.get(n) ?? ZERO, w]))
+  }
+  return out
+}
+
+/** The Website section's chats: all under All; in a project only the open one, so opening a visitor's chat never hides it. */
+export function websiteInView(website: readonly ChatMeta[], project: Project | null, openId: string | null): ChatMeta[] {
+  if (project === null) return website as ChatMeta[]
+  return website.filter((c) => c.id === openId)
 }
 
 /** The row's branch chip: the deepest listed worktree holding the chat's folder, else the chat's own worktree branch. */

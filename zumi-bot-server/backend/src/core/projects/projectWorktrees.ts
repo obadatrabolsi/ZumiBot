@@ -19,7 +19,8 @@ export async function listProjectWorktrees(git: Git, project: Project): Promise<
       const { stdout } = await git(['--no-optional-locks', 'worktree', 'list', '--porcelain'], repo, { timeoutMs: TIMEOUT_MS })
       for (const e of parseWorktreeList(stdout)) out.push({ repo, path: resolve(e.path), branch: e.branch, main: e.main })
     } catch (err) {
-      console.error(`projects: listing the worktrees of a repo failed: ${err instanceof Error ? err.message : 'error'}`)
+      // The name only: git's message holds the repo's path.
+      console.error(`projects: listing the worktrees of a repo failed: ${err instanceof Error ? err.name : 'error'}`)
     }
   }
   return out

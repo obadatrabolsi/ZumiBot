@@ -20,6 +20,11 @@ describe('projectEdit', () => {
     expect(addPlace(W, repo('c:\\r\\workiom\\.git', 'workiom'))).toEqual({ id: 'w', name: W.name, repos: W.repos, folders: W.folders })
     expect(addPlace(W, folder('/home/a/notes', 'notes')).folders).toEqual(['/home/a/notes'])
   })
+  it('addPlace knows a place picked again in another case', () => {
+    const cased = { ...W, repos: ['C:\\R\\Workiom\\.git'], folders: ['C:\\Notes'] }
+    expect(addPlace(cased, repo('c:\\r\\workiom\\.git', 'workiom')).repos).toEqual(['C:\\R\\Workiom\\.git'])
+    expect(addPlace(cased, folder('c:/notes', 'notes')).folders).toEqual(['C:\\Notes'])
+  })
   it('removePlace drops the key from either list', () => {
     expect(removePlace(W, 'c:\\r\\workiom\\.git')).toEqual({ id: 'w', name: 'Workiom', repos: [], folders: ['/home/a/notes'] })
     expect(removePlace(W, '/home/a/notes').folders).toEqual([])

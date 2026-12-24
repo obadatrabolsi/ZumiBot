@@ -4,7 +4,6 @@ import type { ChatMeta, ChatWorktree, GroupInfo } from '@zumibot/shared/types'
 import type { TodoItem } from '@zumibot/shared/todos'
 import {
   NO_PROJECT,
-  agentWork,
   boardInProject,
   branchOf,
   chatIdsIn,
@@ -19,6 +18,8 @@ import {
   sumWork,
   switcherMark,
   viewChats,
+  websiteInView,
+  workByAgent,
   workLine
 } from '../../src/state/projectView'
 
@@ -49,6 +50,16 @@ const e = chat('e', { cwd: '/tmp/e', repo: '', agentName: 'writer', replyAt: 5, 
 const f = chat('f', { repo: WREPO, project: 'n' })
 const r = chat('r', { agentName: '', repo: WREPO, inFlight: true, group: room(['developer']) })
 const list = [a, b, c, d, e, f, r]
+
+describe('websiteInView', () => {
+  const site = [chat('s1', { embed: { embedId: 'e', visitorId: 'v1' } }), chat('s2', { embed: { embedId: 'e', visitorId: 'v2' } })]
+  it('lists every website chat under All, and in a project only the open one', () => {
+    expect(websiteInView(site, null, null)).toEqual(site)
+    expect(websiteInView(site, W, null)).toEqual([])
+    expect(websiteInView(site, W, 's2')).toEqual([site[1]])
+    expect(websiteInView(site, W, 'a')).toEqual([])
+  })
+})
 
 describe('viewChats', () => {
   it("keeps the project's chats in order and adds the open chat from outside, marked", () => {
@@ -118,11 +129,12 @@ describe('work counts', () => {
     expect(switcherMark({ running: 2, waiting: 1, unread: 0 })).toEqual({ kind: 'waiting', label: '1 waiting elsewhere' })
     expect(switcherMark({ running: 0, waiting: 0, unread: 4 })).toBeNull()
   })
-  it('agentWork counts its own running chats and rooms where it is at work', () => {
-    expect(agentWork('developer', list, {}).running).toBe(2) // a and r
-    expect(agentWork('tester', list, {}).running).toBe(0) // in the room, not at work
-    expect(agentWork('developer', list, { b: 1 }).waiting).toBe(1)
-    expect(agentWork('writer', list, {})).toEqual({ running: 0, waiting: 0, unread: 1 })
+  it("workByAgent counts each agent's own chats and rooms where it is at work, in one pass", () => {
+    const work = workByAgent(list, {})
+    expect(work.get('developer')?.running).toBe(2) // a and r
+    expect(work.get('tester')?.running ?? 0).toBe(0) // in the room, not at work
+    expect(workByAgent(list, { b: 1 }).get('developer')?.waiting).toBe(1)
+    expect(work.get('writer')).toEqual({ running: 0, waiting: 0, unread: 1 })
   })
 })
 
@@ -161,6 +173,7 @@ describe('startFolder', () => {
     expect(startFolder(W, [])).toBe('c:\\r\\workiom')
     expect(startFolder(N, [])).toBe('/home/a/notes')
     expect(startFolder({ ...N, folders: [] }, [])).toBeNull()
+    expect(startFolder({ ...W, repos: ['C:\\R\\Workiom\\.git'] }, [])).toBe('C:\\R\\Workiom') // as picked, before the list loads
   })
 })
 

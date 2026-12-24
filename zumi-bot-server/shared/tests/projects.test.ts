@@ -73,6 +73,10 @@ describe('placedIn', () => {
     expect(placedIn({ cwd: 'C:/R/Workiom', repo: 'c:\\r\\workiom\\.git' }, W)).toBe(true)
     expect(placedIn({ cwd: 'C:/Home/A/Notes/x' }, { ...N, folders: ['c:\\home\\a\\notes'] })).toBe(true)
   })
+  it('matches places kept in their own case', () => {
+    expect(placedIn({ cwd: 'c:\\r\\workiom', repo: 'c:\\r\\workiom\\.git' }, { ...W, repos: ['C:\\R\\Workiom\\.git'] })).toBe(true)
+    expect(placedIn({ cwd: 'c:/home/a/notes/x' }, { ...N, folders: ['C:\\Home\\A\\Notes'] })).toBe(true)
+  })
 })
 
 describe('repoMainFolder', () => {
@@ -84,10 +88,20 @@ describe('repoMainFolder', () => {
 })
 
 describe('parseProjectInput', () => {
-  it('trims the name, folds and dedups places', () => {
+  it("trims the name and dedups places, keeping the first spelling's case for display", () => {
+    expect(parseProjectInput({ name: ' W ', repos: ['C:/r/W/.git/', 'c:\\r\\w\\.git'], folders: ['D:/'] })).toEqual({
+      name: 'W',
+      repos: ['C:\\r\\W\\.git'],
+      folders: ['D:\\']
+    })
+    expect(parseProjectInput({ name: 'W', repos: ['/Home/A/R/.git/'], folders: ['/'] })).toEqual({
+      name: 'W',
+      repos: ['/Home/A/R/.git'],
+      folders: ['/']
+    })
     expect(parseProjectInput({ name: ' W ', repos: ['C:/r/W/.git', 'c:\\r\\w\\.git'], folders: [] })).toEqual({
       name: 'W',
-      repos: ['c:\\r\\w\\.git'],
+      repos: ['C:\\r\\W\\.git'],
       folders: []
     })
     expect(parseProjectInput({ id: 'abc-1', name: 'W', repos: [], folders: ['/a/'] })).toEqual({

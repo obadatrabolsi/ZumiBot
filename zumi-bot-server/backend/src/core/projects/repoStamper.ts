@@ -35,18 +35,17 @@ export class RepoStamper {
 
   /** The backfill: resolves once every chat without a repo has been looked up and written (or stop() ran). Never awaited at start. */
   async start(): Promise<void> {
-    for (const meta of await this.d.list()) this.note(meta)
+    for (const meta of await this.d.list()) this.enqueue(meta, false)
     await this.drained()
   }
 
+  /** A chat just made: it goes before the backfill's older chats, so it joins its project at once. */
   note(meta: ChatMeta): void {
-    if (this.stopped || meta.repo !== undefined || this.queued.has(meta.id)) return
-    this.queued.add(meta.id)
-    this.queue.push(meta)
-    this.pump()
+    this.enqueue(meta, true)
   }
 
-  stop(): void {
+  /** Resolves once a write already under way has ended, so chats.json is not closed in the middle of it. */
+  stop(): Promise<void> {
     this.stopped = true
     this.queue.length = 0
     this.queued.clear()
@@ -54,6 +53,15 @@ export class RepoStamper {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     this.settleIfIdle()
+    return this.writing
+  }
+
+  private enqueue(meta: ChatMeta, first: boolean): void {
+    if (this.stopped || meta.repo !== undefined || this.queued.has(meta.id)) return
+    this.queued.add(meta.id)
+    if (first) this.queue.unshift(meta)
+    else this.queue.push(meta)
+    this.pump()
   }
 
   private drained(): Promise<void> {

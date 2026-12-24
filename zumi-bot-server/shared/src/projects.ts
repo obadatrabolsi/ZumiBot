@@ -2,7 +2,10 @@
 import type { ChatMeta } from './types'
 import { sidebarFolder } from './worktree'
 
-/** `repos` and `folders` hold pathKeys: a repo's resolved git common dir, a plain folder's path. */
+/**
+ * `repos` hold a repo's resolved git common dir, `folders` a plain folder's path, each in the case it was picked in so the
+ * dialog and a new chat's folder read as on disk. Compare them through pathKey: a chat's `repo` is one.
+ */
 export interface Project {
   id: string
   name: string
@@ -26,7 +29,7 @@ export interface ProjectWorktree {
   main: boolean
 }
 
-/** A picked folder, as the server read it: a repo (key = its common dir) or a plain folder. */
+/** A picked folder, as the server read it: a repo (key = its common dir) or a plain folder, in its native case. */
 export interface ResolvedFolder {
   kind: 'repo' | 'folder'
   key: string
@@ -63,13 +66,19 @@ export function isUnder(key: string, parentKey: string): boolean {
 
 const isAbsolute = (p: string): boolean => WINDOWS_PATH.test(p) || p.startsWith('/')
 
+/** pathKey without the case fold: one separator, no trailing one but a root's. */
+function trimPlace(p: string): string {
+  if (!WINDOWS_PATH.test(p)) return pathKey(p)
+  const k = p.replace(/\//g, '\\')
+  return /^[a-z]:\\$/i.test(k) ? k : k.replace(/\\+$/, '')
+}
+
 function places(v: unknown): string[] | null {
   if (!Array.isArray(v) || v.length > PROJECT_PLACES_MAX) return null
   const out: string[] = []
   for (const p of v) {
     if (typeof p !== 'string' || p.length === 0 || p.length > PROJECT_PATH_MAX || !isAbsolute(p)) return null
-    const k = pathKey(p)
-    if (!out.includes(k)) out.push(k)
+    if (!out.some((q) => pathKey(q) === pathKey(p))) out.push(trimPlace(p))
   }
   return out
 }
@@ -102,10 +111,10 @@ export function parseProjects(v: unknown): Project[] {
 
 /** By place only: the chat's repo is one of the project's, or its folder is one of its plain folders or below one. */
 export function placedIn(chat: Pick<ChatMeta, 'repo' | 'cwd' | 'worktree'>, p: Project): boolean {
-  if (chat.repo && p.repos.includes(chat.repo)) return true
+  if (chat.repo && p.repos.some((r) => pathKey(r) === chat.repo)) return true
   if (p.folders.length === 0) return false
   const folder = pathKey(sidebarFolder(chat))
-  return p.folders.some((f) => isUnder(folder, f))
+  return p.folders.some((f) => isUnder(folder, pathKey(f)))
 }
 
 /**

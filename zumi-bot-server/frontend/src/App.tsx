@@ -260,7 +260,8 @@ import {
   projectWork,
   startFolder,
   sumWork,
-  viewChats
+  viewChats,
+  websiteInView
 } from './state/projectView'
 import { useProjectWorktrees } from './net/useProjectWorktrees'
 import { useConflicts } from './useConflicts'
@@ -2865,9 +2866,9 @@ export default function App() {
     api.miniapps.update(openMiniApp.id, { lastOpenedAt: Date.now() }).catch(() => undefined)
   }, [mode, settings, archive, todosPage, inboxPage, openMiniApp, appsRouteId])
   // The sidebar and every unread roll-up leave archived chats out: a dot there could never be cleared from the list.
-  const live = liveChats(chats)
+  const live = useMemo(() => liveChats(chats), [chats])
   // A website visitor's chat sits in the sidebar's Website section only, never in the agents' lists (the unread dots still count it).
-  const { plain: livePlain, website: liveWebsite } = splitEmbedChats(live)
+  const { plain: livePlain, website: liveWebsite } = useMemo(() => splitEmbedChats(live), [live])
   // The chosen project filters the sidebar and the views that follow it (projects.md); this device keeps the choice.
   const projectList = useProjects()
   const [chosenProjectId, setChosenProjectId] = useState(() => readChosenProject(localStorage))
@@ -2877,10 +2878,18 @@ export default function App() {
   }, [])
   const project = chosenProject(chosenProjectId, projectList.projects, projectList.loaded)
   const openChatId = view.kind === 'chat' ? view.chatId : null
-  const projectView = viewChats(livePlain, project, projectList.projects, openChatId)
-  const work = projectWork(livePlain, projectList.projects, approvals)
-  const elsewhere = elsewhereWork(livePlain, project, projectList.projects, approvals)
-  const totalWork = sumWork(livePlain.map((c) => chatWork(c, approvals)))
+  // Each walks every chat (and every project for each): kept between renders that change neither.
+  const projectView = useMemo(
+    () => viewChats(livePlain, project, projectList.projects, openChatId),
+    [livePlain, project, projectList.projects, openChatId]
+  )
+  const work = useMemo(() => projectWork(livePlain, projectList.projects, approvals), [livePlain, projectList.projects, approvals])
+  const elsewhere = useMemo(
+    () => elsewhereWork(livePlain, project, projectList.projects, approvals),
+    [livePlain, project, projectList.projects, approvals]
+  )
+  const totalWork = useMemo(() => sumWork(livePlain.map((c) => chatWork(c, approvals))), [livePlain, approvals])
+  const websiteView = useMemo(() => websiteInView(liveWebsite, project, openChatId), [liveWebsite, project, openChatId])
   const trees = useProjectWorktrees(project, connection === 'connected', project ? (work[project.id]?.running ?? 0) : 0)
   // The project's chats, archived ones too (a card's task chat may be archived): the board and the # list follow them.
   const projectChatIds = useMemo(
@@ -3376,7 +3385,7 @@ export default function App() {
                   onClose={closeNav}
                   agents={agents}
                   chats={projectView.chats}
-                  websiteChats={project ? [] : liveWebsite}
+                  websiteChats={websiteView}
                   pendingByChat={approvals}
                   terminalCounts={terminalCounts}
                   selectedChatId={view.kind === 'chat' ? view.chatId : null}

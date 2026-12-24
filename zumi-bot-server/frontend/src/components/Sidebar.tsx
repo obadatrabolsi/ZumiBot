@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type DragEvent,
@@ -67,7 +68,7 @@ import { canMakeRepeatable, repeatableKinds, type RepeatablePick } from '../stat
 import { MessageHits } from './MessageHits'
 import { ProjectSwitcher } from './ProjectSwitcher'
 import type { Project, ProjectWorktree } from '@zumibot/shared/projects'
-import { agentWork, branchOf, type WorkCount } from '../state/projectView'
+import { branchOf, workByAgent, type WorkCount } from '../state/projectView'
 import { api } from '../api'
 import { CHANNEL_LABELS, CHANNEL_PLATFORMS, type ChannelPlatform } from '@zumibot/shared/channels'
 import { errorMessage } from '../errors'
@@ -407,6 +408,7 @@ export function Sidebar(p: Props) {
     p.websiteChats.flatMap((c) => (c.embed ? [c.embed.embedId] : [])),
     p.connected
   )
+  const agentWork = useMemo(() => workByAgent(p.chats, p.pendingByChat), [p.chats, p.pendingByChat])
   // A search shows every match, so the sections stay open while it runs, and nothing moves.
   const searchActive = query.trim() !== ''
   // An unsent chat is listed only while open: opening an agent makes one, and leaving it should leave no row behind.
@@ -423,7 +425,7 @@ export function Sidebar(p: Props) {
   const entryRunning = (e: Entry): boolean =>
     e.kind === 'group'
       ? e.row.chat.inFlight && !hasPending(e.row.chat.id)
-      : agentWork(e.node.agent.name, p.chats, p.pendingByChat).running > 0
+      : (agentWork.get(e.node.agent.name)?.running ?? 0) > 0
 
   const renameField = (chat: ChatMeta) => (
     <input
@@ -827,7 +829,7 @@ export function Sidebar(p: Props) {
     const key = agentKey(agent.name)
     // A folded agent says what runs inside it: the approval badge, else a spinner and count, else the icon's unread dot.
     const pending = !open && agentHasPending(p.chats, agent.name, p.pendingByChat)
-    const running = !open && !pending ? agentWork(agent.name, p.chats, p.pendingByChat).running : 0
+    const running = !open && !pending ? (agentWork.get(agent.name)?.running ?? 0) : 0
     return (
       <div key={agent.filePath} className={'agent-block' + itemClass(key, section)} data-item-key={key}>
         <div className={selected ? 'agent-line on' : 'agent-line'}>

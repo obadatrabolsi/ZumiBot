@@ -152,4 +152,49 @@ describe('RepoStamper', () => {
     expect([...f.byId.values()].some((c) => c.repo !== undefined)).toBe(false)
     expect(f.pushed).toEqual([])
   })
+
+  it('a chat made during the backfill is looked up next, not after every older chat', async () => {
+    const order: string[] = []
+    const f = fakes(
+      Array.from({ length: 5 }, (_, i) => chat(`c${i}`)),
+      async (dir) => {
+        order.push(dir)
+        await settle()
+        return 'k'
+      }
+    )
+    const s = new RepoStamper({ ...f.deps, concurrency: 1 })
+    const done = s.start()
+    await settle() // c0 is being looked up, c1..c4 wait
+    f.byId.set('n', chat('n'))
+    s.note(f.byId.get('n')!)
+    await done
+    expect(order.slice(0, 2)).toEqual(['/r/c0', '/r/n'])
+    expect(f.byId.get('n')?.repo).toBe('k')
+  })
+
+  it('stop() resolves only after a write already under way has ended', async () => {
+    const f = fakes([chat('a')], async () => 'k')
+    let release: () => void = () => {}
+    let writing = false
+    const write = f.deps.patchManyInPlace
+    const s = new RepoStamper({
+      ...f.deps,
+      patchManyInPlace: async (patches) => {
+        writing = true
+        await new Promise<void>((r) => (release = r))
+        return write(patches)
+      }
+    })
+    s.note(f.byId.get('a')!)
+    for (let i = 0; i < 4 && !writing; i++) await settle()
+    expect(writing).toBe(true)
+    let stopped = false
+    const stop = s.stop().then(() => (stopped = true))
+    await settle()
+    expect(stopped).toBe(false)
+    release()
+    await stop
+    expect(f.byId.get('a')?.repo).toBe('k') // the write in flight still lands
+  })
 })

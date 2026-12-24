@@ -5874,11 +5874,12 @@ describe('projects', () => {
   })
 
   it('projects:resolve names a repo after its main folder, from any worktree', async () => {
-    expect(await hp['projects:resolve'](linked)).toEqual({ kind: 'repo', key: repoKey(), name: 'Workiom' })
+    // In its native case, so the dialog shows it as on disk; membership compares it through pathKey.
+    expect(await hp['projects:resolve'](linked)).toEqual({ kind: 'repo', key: join(repoTop, '.git'), name: 'Workiom' })
   })
 
   it('projects:resolve makes a plain folder of a folder outside git; a missing one is an error', async () => {
-    expect(await hp['projects:resolve'](plain)).toEqual({ kind: 'folder', key: pathKey(plain), name: 'notes' })
+    expect(await hp['projects:resolve'](plain)).toEqual({ kind: 'folder', key: plain, name: 'notes' })
     await expect(hp['projects:resolve'](join(plain, 'gone'))).rejects.toThrow('Folder not found: gone')
     await expect(hp['projects:resolve'](5)).rejects.toThrow(TypeError)
   })

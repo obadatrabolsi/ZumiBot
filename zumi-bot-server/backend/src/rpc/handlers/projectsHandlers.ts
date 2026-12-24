@@ -1,5 +1,5 @@
 import { basename, dirname, resolve } from 'node:path'
-import { parseProjectInput, pathKey, type ResolvedFolder } from '@zumibot/shared/projects'
+import { parseProjectInput, type ResolvedFolder } from '@zumibot/shared/projects'
 import { isDir, str } from '../args'
 import type { AreaHandlers, HandlerDeps } from './deps'
 
@@ -37,8 +37,9 @@ export function createProjectsHandlers(d: ProjectsHandlerDeps): AreaHandlers {
       if (!(await isDir(dir))) throw new Error(`Folder not found: ${name}`)
       const common = await need().repos.commonDir(dir)
       if (common === null) throw new Error(`Git could not read ${name}`)
-      if (common === '') return { kind: 'folder', key: pathKey(dir), name }
-      return { kind: 'repo', key: pathKey(common), name: repoName(common) }
+      // Native case for the dialog and a new chat's folder; projects compare places through pathKey.
+      if (common === '') return { kind: 'folder', key: dir, name }
+      return { kind: 'repo', key: common, name: repoName(common) }
     },
     'projects:worktrees': async (id) => {
       const p = need()

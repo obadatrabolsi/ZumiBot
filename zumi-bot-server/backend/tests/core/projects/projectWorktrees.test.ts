@@ -45,4 +45,23 @@ describe('listProjectWorktrees', () => {
     expect(git.mock.calls[0]![0]).toEqual(['--no-optional-locks', 'worktree', 'list', '--porcelain'])
     expect(git.mock.calls[0]![1]).toBe(repo)
   })
+
+  it('logs a failing repo by the error name only, never its path', async () => {
+    const base = await fs.realpath(await fs.mkdtemp(join(os.tmpdir(), 'zumibot-ptrees-')))
+    tmps.push(base)
+    const repo = join(base, 'Secret-Repo', '.git')
+    await fs.mkdir(repo, { recursive: true })
+    // As git's safe.directory refusal reads: the repo's path is in the message.
+    const git = vi.fn(async () => {
+      throw new Error(`fatal: detected dubious ownership in repository at '${repo}'`)
+    })
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      expect(await listProjectWorktrees(git, { id: 'w', name: 'W', repos: [repo], folders: [] })).toEqual([])
+      expect(err).toHaveBeenCalledTimes(1)
+      expect(String(err.mock.calls[0]![0])).not.toContain('Secret-Repo')
+    } finally {
+      err.mockRestore()
+    }
+  })
 })

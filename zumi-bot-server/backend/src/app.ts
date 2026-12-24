@@ -1723,7 +1723,7 @@ export async function startServer(
     undo.push('search', () => search.stop())
     // Older chats get their repo in the background: bounded git calls, never in the way of the first page.
     stamper.start().catch((err) => console.error('projects: the repo backfill failed:', err))
-    undo.push('projects', async () => stamper.stop())
+    undo.push('projects', () => stamper.stop())
     // The first-start switch-over (keeps what agents had on); a run waits for it at most 10 s (`ready`), then nothing is denied (`offFor` is empty), as before connectors.
     // A failed write is logged by class only. stopRuns stops and awaits it before the lock goes.
     // Then the names of the catalog servers the home folder holds, once the switch-over settles either way.
