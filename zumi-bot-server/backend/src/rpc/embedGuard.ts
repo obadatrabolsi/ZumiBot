@@ -179,6 +179,7 @@ export const NO_CHAT_AREAS: ReadonlySet<string> = new Set([
   'nightShift',
   'packs',
   'peers',
+  'projects',
   'recordings',
   'remembering',
   'reminders',

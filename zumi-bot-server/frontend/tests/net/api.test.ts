@@ -264,6 +264,8 @@ describe('createApi', () => {
     const { rpc } = fakeRpc()
     await make(rpc).chats.search('deploy', 30)
     expect(rpc.call).toHaveBeenCalledWith('chats:search', ['deploy', 30])
+    await make(rpc).chats.search('deploy', 0, 'p1')
+    expect(rpc.call).toHaveBeenLastCalledWith('chats:search', ['deploy', 0, 'p1'])
   })
 
   it('chats.send forwards (chatId, text, ids, replyTo, messageId, command) to "chats:send"', async () => {
