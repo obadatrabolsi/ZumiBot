@@ -2,6 +2,16 @@
 
 What changed in each ZumiBot release, newest first. The release notes on GitHub come from here.
 
+## v0.8.4 — 2026-12-24
+
+- Projects: group your repositories and folders into named projects and pick one from the switcher at the top of the sidebar. Inside a project the sidebar lists only its chats, as one list per agent with each chat's branch beside it, and Mission Control, the task board, message search and the `#` list follow it. A chat joins a project by the folder it was started in, every worktree of a repository included, so nothing needs to be filed by hand. The switcher shows when agents run or wait for you in other projects, and folded agents and sections now show a spinner while they work. New chats start in the project's main checkout. Make and edit projects from the switcher; **All chats** shows everything as before.
+- Several servers on this computer: the desktop app's server manager adds a server with its own Claude account and its own folders, beside the default one. Each runs, updates and quits on its own, and asks before its own update.
+- A global shortcut brings ZumiBot to the front, even from the tray: **Ctrl+Shift+Numpad \*** by default. Change it or turn it off in **Settings**, **Island & startup**.
+- Picking a folder in the desktop app opens your system's folder dialog. In the browser, the folder picker's box filters the list or takes a pasted path, and Windows paths show as breadcrumbs.
+- Arabic and other right-to-left replies read in their own direction, paragraph by paragraph, even when a sentence starts with an English name. English words, links, code and numbers inside keep their order.
+- An idle server no longer rereads its agents over and over when two servers share one agents folder.
+- The desktop rail's icons sit in their own column again instead of under the selected server.
+
 ## v0.8.3 — 2026-12-20
 
 - Your twin: an agent that learns how you answer agents, from the question cards you answer, your short replies to an agent's question, your reply ratings and your corrections. When an agent asks you something, your twin answers it when it is sure enough and passes it to you when it is not, so long runs stop waiting on easy questions. A task card's agent gets the answer at once and goes on in the same turn. Questions about secrets, money, deleting or shipping, tool approvals and plans always come to you. Turn it on, set how sure it must be, and check its answers in **Settings**, **Your twin**.
