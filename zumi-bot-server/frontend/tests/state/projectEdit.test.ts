@@ -30,7 +30,11 @@ describe('projectEdit', () => {
     expect(removePlace(W, '/home/a/notes').folders).toEqual([])
   })
   it('newProjectInput names the project after the folder', () => {
-    expect(newProjectInput(repo('c:\\r\\workiom\\.git', 'Workiom'))).toEqual({ name: 'Workiom', repos: ['c:\\r\\workiom\\.git'], folders: [] })
+    expect(newProjectInput(repo('c:\\r\\workiom\\.git', 'Workiom'))).toEqual({
+      name: 'Workiom',
+      repos: ['c:\\r\\workiom\\.git'],
+      folders: []
+    })
     expect(newProjectInput(folder('/home/a/notes', 'notes'))).toEqual({ name: 'notes', repos: [], folders: ['/home/a/notes'] })
   })
 })

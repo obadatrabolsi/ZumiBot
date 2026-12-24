@@ -14,7 +14,13 @@ const TIMEOUT_MS = 5000
 export async function listProjectWorktrees(git: Git, project: Project): Promise<ProjectWorktree[]> {
   const out: ProjectWorktree[] = []
   for (const repo of project.repos) {
-    if (!(await stat(repo).then((s) => s.isDirectory(), () => false))) continue
+    if (
+      !(await stat(repo).then(
+        (s) => s.isDirectory(),
+        () => false
+      ))
+    )
+      continue
     try {
       const { stdout } = await git(['--no-optional-locks', 'worktree', 'list', '--porcelain'], repo, { timeoutMs: TIMEOUT_MS })
       for (const e of parseWorktreeList(stdout)) out.push({ repo, path: resolve(e.path), branch: e.branch, main: e.main })

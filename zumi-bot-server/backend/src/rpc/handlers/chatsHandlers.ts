@@ -375,7 +375,10 @@ export function createChatsHandlers(
       const dir = str(cwd, 'cwd')
       const w = await isolate(dir, name)
       const at = w?.cwd ?? dir
-      const chat = await chats.create(name, at, { ...(w ? { worktree: w.worktree } : {}), ...(await projectMarks(chosen, at, w?.worktree)) })
+      const chat = await chats.create(name, at, {
+        ...(w ? { worktree: w.worktree } : {}),
+        ...(await projectMarks(chosen, at, w?.worktree))
+      })
       // The folder the user picked, never the worktree: the next chat starts from the same pick.
       await settings.setLastFolder(name, dir)
       return chat
@@ -452,9 +455,7 @@ export function createChatsHandlers(
       const all = (await d.projects?.store.list()) ?? []
       // An unknown project (removed in another tab) searches everything, as the sidebar then shows All.
       const within = chosen !== null && all.some((p) => p.id === chosen) ? chosen : null
-      const listed = new Set(
-        (await chats.list()).filter((c) => within === null || inProject(c, within, all)).map((c) => c.id)
-      )
+      const listed = new Set((await chats.list()).filter((c) => within === null || inProject(c, within, all)).map((c) => c.id))
       return d.search.search(q, from, (id) => listed.has(id))
     },
     // Deliberately not caught: a rejected send must reach the client so the user sees it.

@@ -58,9 +58,9 @@ describe('inProject', () => {
   })
   it('a stamp naming a removed project matches nothing; website chats are in no project', () => {
     expect(all.some((p) => inProject({ cwd: '/x', repo: '', project: 'gone' }, p.id, all))).toBe(false)
-    expect(
-      inProject({ cwd: 'c:\\r\\workiom', repo: 'c:\\r\\workiom\\.git', embed: { embedId: 'e', visitorId: 'v' } }, 'w', all)
-    ).toBe(false)
+    expect(inProject({ cwd: 'c:\\r\\workiom', repo: 'c:\\r\\workiom\\.git', embed: { embedId: 'e', visitorId: 'v' } }, 'w', all)).toBe(
+      false
+    )
   })
   it('an unknown project id holds nothing', () => {
     expect(inProject({ cwd: 'c:\\r\\workiom', repo: 'c:\\r\\workiom\\.git' }, 'gone', all)).toBe(false)

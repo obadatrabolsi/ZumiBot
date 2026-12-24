@@ -18,7 +18,13 @@ export function makeRepoLookup(git: Git): RepoLookup {
   const commonDir = async (dir: string): Promise<string | null> => {
     // A scratch folder is never a repo; the backfill meets many of them.
     if (isScratchFolder(dir)) return ''
-    if (!(await stat(dir).then((s) => s.isDirectory(), () => false))) return null
+    if (
+      !(await stat(dir).then(
+        (s) => s.isDirectory(),
+        () => false
+      ))
+    )
+      return null
     try {
       const { stdout } = await git(['rev-parse', '--git-common-dir'], dir, { timeoutMs: TIMEOUT_MS })
       const raw = stdout.trim()

@@ -100,8 +100,7 @@ export function createApi(
       items: (chatId, before, until) => call('chats:items', chatId, before, until),
       pending: () => call('chats:pending'),
       // The project only when one is chosen, so a search under All keeps the old call's shape.
-      search: (query, offset, project) =>
-        project ? call('chats:search', query, offset, project) : call('chats:search', query, offset),
+      search: (query, offset, project) => (project ? call('chats:search', query, offset, project) : call('chats:search', query, offset)),
       // Settles when the whole agent turn ends, so it is returned untouched (no timeout, no wrapping).
       // Only the arguments in use are sent, so every older call keeps its exact shape.
       send: (chatId, text, attachmentIds, replyTo, messageId, command, steer, picks) =>

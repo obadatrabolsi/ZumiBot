@@ -423,9 +423,7 @@ export function Sidebar(p: Props) {
     e.kind === 'group' ? hasPending(e.row.chat.id) : agentHasPending(p.chats, e.node.agent.name, p.pendingByChat)
   const entryUnread = (e: Entry): boolean => (e.kind === 'group' ? isUnread(e.row.chat) : agentHasUnread(p.chats, e.node.agent.name))
   const entryRunning = (e: Entry): boolean =>
-    e.kind === 'group'
-      ? e.row.chat.inFlight && !hasPending(e.row.chat.id)
-      : (agentWork.get(e.node.agent.name)?.running ?? 0) > 0
+    e.kind === 'group' ? e.row.chat.inFlight && !hasPending(e.row.chat.id) : (agentWork.get(e.node.agent.name)?.running ?? 0) > 0
 
   const renameField = (chat: ChatMeta) => (
     <input
