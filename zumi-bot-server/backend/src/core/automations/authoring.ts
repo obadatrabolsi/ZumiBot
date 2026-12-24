@@ -11,6 +11,7 @@ import {
   type Schedule,
   type SessionPolicy
 } from '@zumibot/shared/routines'
+import { isClaudeModel } from '@zumibot/shared/claudeModels'
 import { actionText, recordingBlockers, type BrowserAction, type BrowserRecording } from '@zumibot/shared/browserRecording'
 import { leadingCommand } from '@zumibot/shared/commands'
 import { JEV_CONDITION_MAX } from '@zumibot/shared/jev'
@@ -268,7 +269,10 @@ const number: Check = (v, what) => {
   if (typeof v === 'number' && Number.isFinite(v)) return v
   throw new Error(`${what} must be a number`)
 }
-const MODEL = oneOf(['opus', 'sonnet', 'haiku'])
+const MODEL: Check = (v, what) => {
+  if (isClaudeModel(v)) return v
+  throw new Error(`${what} must be fable, opus, sonnet, haiku or a Claude version such as claude-opus-5-6`)
+}
 // A list of small objects with exactly these text fields, each within its cap.
 const pairs =
   (keys: Record<string, number>, max: number, noun: string): Check =>

@@ -21,10 +21,26 @@ describe('turnModel', () => {
     expect(turnModel({ chatModel: 'sonnet', agentModel: 'opus', picked: 'haiku', fresh: false })).toEqual({ run: 'sonnet' })
   })
 
-  it('an agent default it cannot rank (inherit, a full model id) never switches a running session', () => {
+  it('an agent default it cannot rank (inherit, an id not in the list) never switches a running session', () => {
     expect(turnModel({ agentModel: null, picked: 'opus', fresh: false })).toEqual({})
-    expect(turnModel({ agentModel: 'claude-opus-5-5', picked: 'sonnet', fresh: false })).toEqual({})
+    expect(turnModel({ agentModel: 'claude-opus-4-1', picked: 'fable', fresh: false })).toEqual({})
     expect(turnModel({ agentModel: null, picked: 'sonnet', fresh: true })).toEqual({ run: 'sonnet', save: 'sonnet' })
+  })
+
+  it('ranks pinned versions by family, then version, under their alias', () => {
+    // Fable is the strongest family; an alias is its family's latest.
+    expect(turnModel({ agentModel: 'opus', picked: 'fable', fresh: false })).toEqual({ run: 'fable', save: 'fable' })
+    expect(turnModel({ agentModel: 'claude-opus-5-5', picked: 'claude-opus-5-6', fresh: false })).toEqual({
+      run: 'claude-opus-5-6',
+      save: 'claude-opus-5-6'
+    })
+    expect(turnModel({ agentModel: 'claude-opus-5-6', picked: 'opus', fresh: false })).toEqual({ run: 'opus', save: 'opus' })
+    expect(turnModel({ agentModel: 'opus', picked: 'claude-opus-5-6', fresh: false })).toEqual({})
+    expect(turnModel({ agentModel: 'claude-opus-5-5', picked: 'sonnet', fresh: false })).toEqual({})
+    expect(turnModel({ agentModel: 'claude-sonnet-5-6', picked: 'claude-opus-4-6', fresh: false })).toEqual({
+      run: 'claude-opus-4-6',
+      save: 'claude-opus-4-6'
+    })
   })
 
   it('a model picked by hand runs every turn, and no command moves it up or down', () => {
@@ -48,9 +64,12 @@ describe('modelFits', () => {
     expect(modelFits('agy', 'gemini-4-neon-high')).toBe(true)
   })
 
-  it('a Claude chat takes the three command models, a Codex chat any plain Codex model name', () => {
-    for (const m of ['opus', 'sonnet', 'haiku']) expect(modelFits('claude', m)).toBe(true)
+  it('a Claude chat takes every Claude alias and pinned version, a Codex chat any plain Codex model name', () => {
+    for (const m of ['fable', 'opus', 'sonnet', 'haiku', 'claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'])
+      expect(modelFits('claude', m)).toBe(true)
+    expect(modelFits('claude', 'claude-opus-4-1')).toBe(false)
     expect(modelFits('claude', 'gpt-6.1-sol')).toBe(false)
+    expect(modelFits('codex', 'fable')).toBe(false)
     expect(modelFits('codex', 'gpt-6.1-sol')).toBe(true)
     expect(modelFits('codex', 'o4-mini')).toBe(true)
     expect(modelFits('codex', 'sonnet')).toBe(false)

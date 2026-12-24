@@ -67,14 +67,15 @@ describe('parseCommands / commandIssue / validCommands', () => {
     expect(list.slice(1).every((c) => !('todos' in c))).toBe(true)
   })
   it('reserves /todo', () => expect(commandIssue([{ name: 'todo', description: 'd', prompt: 'p' }], 0)).toBe('/todo is built in'))
-  it('keeps a model as written, and only opus, sonnet or haiku is valid', () => {
+  it('keeps a model as written, and only a Claude alias or pinned version is valid', () => {
     const parsed = parseCommands([
       { name: 'card', description: 'd', prompt: 'p', model: 'sonnet' },
       { name: 'odd', description: 'd', prompt: 'p', model: 'gpt-5' },
-      { name: 'none', description: 'd', prompt: 'p' }
+      { name: 'none', description: 'd', prompt: 'p' },
+      { name: 'deep', description: 'd', prompt: 'p', model: 'claude-fable-5-2' }
     ])
-    expect(parsed.map((c) => c.model)).toEqual(['sonnet', 'gpt-5', undefined])
-    expect(commandIssue(parsed, 1)).toBe('Model must be opus, sonnet or haiku')
-    expect(validCommands(parsed).map((c) => c.name)).toEqual(['card', 'none'])
+    expect(parsed.map((c) => c.model)).toEqual(['sonnet', 'gpt-5', undefined, 'claude-fable-5-2'])
+    expect(commandIssue(parsed, 1)).toBe('Model must be fable, opus, sonnet, haiku or a Claude version such as claude-opus-5-6')
+    expect(validCommands(parsed).map((c) => c.name)).toEqual(['card', 'none', 'deep'])
   })
 })

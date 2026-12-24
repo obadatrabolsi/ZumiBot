@@ -170,7 +170,9 @@ describe('zumiBot', () => {
 
   it('documents a command model, set only when the user asks', () => {
     const text = zumiBotContent('/tmp/agents-x')
-    expect(text).toContain('`model: opus`, `model: sonnet` or `model: haiku`')
+    expect(text).toContain(
+      '`model: fable`, `model: opus`, `model: sonnet`, `model: haiku` or a pinned version such as `model: claude-opus-5-6`'
+    )
     expect(text).toContain('Set it only when the user asks')
   })
 
@@ -253,7 +255,7 @@ describe('zumiBot', () => {
     // Codex ignores these, so none is written for it.
     expect(format).toContain("For a Codex agent, never write `tools` or a command's `model`")
     expect(format).toContain('Leave `model` out unless the user names a Codex model')
-    expect(format).toContain('`opus`, `sonnet` and `haiku` are wrong for Codex')
+    expect(format).toContain('`fable`, `opus`, `sonnet`, `haiku` and `claude-…` ids are wrong for Codex')
     expect(format).toContain('`autoCompactWindow` is set as for any agent')
     const creating = text.slice(text.indexOf('## Creating an agent'), text.indexOf('## Editing an agent'))
     expect(creating).toContain('`provider: codex` only when the user asks for a Codex agent')

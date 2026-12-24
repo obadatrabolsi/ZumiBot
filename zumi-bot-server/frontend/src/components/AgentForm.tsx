@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { AcpLaunch } from '@zumibot/shared/acp'
 import type { AgyInfo, CodexInfo, GrokInfo } from '@zumibot/shared/engine'
+import { CLAUDE_VERSIONS, claudeModelLabel } from '@zumibot/shared/claudeModels'
 import { COLOR_OPTIONS, ICON_OPTIONS, MODEL_OPTIONS, validateFields, type AgentFields } from '@zumibot/shared/frontmatter'
 import { isCustomIcon, shapeOf, shapeSelected } from '../state/bot'
 import {
@@ -58,6 +59,7 @@ const label = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
 const MODEL_HINTS: Record<(typeof MODEL_OPTIONS)[number], string> = {
   inherit: 'Default',
+  fable: 'Hardest work',
   opus: 'Complex',
   sonnet: 'Recommended',
   haiku: 'Fast'
@@ -103,7 +105,8 @@ export function AgentForm({
   const descriptionError = touched.description ? errors.find((e) => e.startsWith('Description')) : undefined
 
   const inheritModel = fields.model === null || fields.model === 'inherit'
-  const customModel = !inheritModel && !(MODEL_OPTIONS as readonly string[]).includes(fields.model ?? '')
+  const pinnedModel = (CLAUDE_VERSIONS as readonly string[]).includes(fields.model ?? '') ? fields.model : null
+  const customModel = !inheritModel && pinnedModel === null && !(MODEL_OPTIONS as readonly string[]).includes(fields.model ?? '')
   const specificTools = fields.tools !== null || picking
   const engine = engineOfFields(fields)
   const cards = studioCards(engine)
@@ -245,6 +248,21 @@ export function AgentForm({
                     </button>
                   )
                 })}
+                {/* A button runs its family's latest model; this list keeps the agent on one version. */}
+                <SearchSelect
+                  className="field choice wide"
+                  aria-label="Pinned version"
+                  data-testid="claude-model-version"
+                  value={pinnedModel ?? ''}
+                  onChange={(v) => v !== '' && v !== pinnedModel && onFields({ model: v })}
+                >
+                  <option value="">Pin a version…</option>
+                  {CLAUDE_VERSIONS.map((m) => (
+                    <option key={m} value={m}>
+                      {claudeModelLabel(m)}
+                    </option>
+                  ))}
+                </SearchSelect>
                 {customModel && (
                   <button type="button" className="choice wide" aria-pressed="true" disabled data-tip="Set in the raw file">
                     Custom: {fields.model}

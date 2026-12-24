@@ -1,3 +1,4 @@
+import type { ClaudeModel } from './claudeModels'
 import type { BrowserAction } from './browserRecording'
 import type { CommandPick } from './commands'
 import type { ConditionCheck, Schedule, WebhookCall } from './routines'
@@ -20,7 +21,8 @@ export type StepKind =
   | 'browser'
 // error: the On failure path, only on a step whose onFailure is 'branch' (stepPorts).
 export type Port = 'out' | 'yes' | 'no' | 'approved' | 'rejected' | 'error'
-export type ModelAlias = 'opus' | 'sonnet' | 'haiku'
+/** A Claude alias or pinned version (claudeModels.ts); the name predates the versions. */
+export type ModelAlias = ClaudeModel
 export type Effort = 'low' | 'medium' | 'high'
 // op absent = equals, as stored before; 'contains' is a case-sensitive substring test.
 export interface TriggerFilter {

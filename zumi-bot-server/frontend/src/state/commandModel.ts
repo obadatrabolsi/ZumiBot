@@ -1,15 +1,14 @@
 import type { AcpModelChoice } from '@zumibot/shared/acp'
-import { COMMAND_MODELS, engineChatModel, isCommandModel, modelFits, turnModel, type CommandModel } from '@zumibot/shared/chatModel'
+import { engineChatModel, isCommandModel, modelFits, turnModel, type CommandModel } from '@zumibot/shared/chatModel'
+import { ALIAS_LINE, CLAUDE_MENU, claudeModelLabel, isClaudeAlias } from '@zumibot/shared/claudeModels'
 import { leadingCommand } from '@zumibot/shared/commands'
 import { assertNever, ENGINE_LABEL, engineCaps, engineOfAgent, type Engine, type EngineCaps } from '@zumibot/shared/engine'
 import { splitTodo } from '@zumibot/shared/todos'
 import type { AgentSummary, ChatMeta } from '@zumibot/shared/types'
 
-const label = (m: string): string => m.charAt(0).toUpperCase() + m.slice(1)
-
 /** The Agent Studio select for a command's model: '' is no key (the agent's model); a bad value from the file stays visible. */
 export function commandModelOptions(current: string | undefined): [string, string][] {
-  const out: [string, string][] = [['', "Agent's model"], ...[...COMMAND_MODELS].reverse().map((m): [string, string] => [m, label(m)])]
+  const out: [string, string][] = [['', "Agent's model"], ...CLAUDE_MENU.map((m): [string, string] => [m, menuName(m)])]
   if (current !== undefined && current !== '' && !isCommandModel(current)) out.push([current, `${current} (not valid)`])
   return out
 }
@@ -116,20 +115,15 @@ export function modelPicker(
     current: chatModel ?? null,
     options: [
       { model: null, label: own, hint: "The agent's own choice" },
-      ...[...COMMAND_MODELS].reverse().map((m) => ({ model: m, label: label(m), hint: MODEL_LINE[m] }))
+      ...CLAUDE_MENU.map((m) => ({ model: m, label: menuName(m), ...(isClaudeAlias(m) ? { hint: ALIAS_LINE[m] } : {}) }))
     ],
     reloads: !src.fresh
   }
 }
 
-/** One plain line per Claude model, under its name in the menu: what picking it trades. */
-const MODEL_LINE: Record<CommandModel, string> = {
-  opus: 'Most capable, slower, uses more of your plan',
-  sonnet: 'Strong and quicker, a good everyday pick',
-  haiku: 'Fastest and lightest, for simple tasks'
-}
-
-const nameOf = (m: string): string => (isCommandModel(m) ? label(m) : m)
+const nameOf = (m: string): string => (isCommandModel(m) ? claudeModelLabel(m) : m)
+/** A menu row: an alias says it follows its family's latest, so it is never mistaken for a pinned version. */
+const menuName = (m: string): string => (isClaudeAlias(m) ? `${claudeModelLabel(m)} (latest)` : claudeModelLabel(m))
 
 /**
  * An ACP chat's picker. Until a session has advertised models, only Default shows. A pick the agent has since dropped stays

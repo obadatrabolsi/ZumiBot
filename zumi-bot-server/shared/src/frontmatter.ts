@@ -12,7 +12,8 @@ import { AGUI_TEXT, aguiLaunchError, parseAguiLaunch, type AguiLaunch } from './
 export const NAME_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/
 
 export { displayName } from './agentName'
-export const MODEL_OPTIONS = ['inherit', 'opus', 'sonnet', 'haiku'] as const
+// Agent Studio's model buttons; a pinned version (claudeModels.ts) is picked from the list beside them.
+export const MODEL_OPTIONS = ['inherit', 'fable', 'opus', 'sonnet', 'haiku'] as const
 // The CLI's own color names: it drops any other `color:` value, so the palette keeps exactly these.
 export const COLOR_OPTIONS = ['red', 'blue', 'green', 'yellow', 'purple', 'orange', 'pink', 'cyan'] as const
 // The shapes an agent can pick, first one the default. `zumi-z` is Zumi Bot's own and never listed here.

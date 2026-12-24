@@ -22,6 +22,7 @@ import {
   type EngineCaps,
   type Provider
 } from '@zumibot/shared/engine'
+import { isClaudeModel } from '@zumibot/shared/claudeModels'
 import { MODEL_OPTIONS } from '@zumibot/shared/frontmatter'
 import type { AgentSummary, ChatMeta } from '@zumibot/shared/types'
 import type { VaultKind } from '@zumibot/shared/vault'
@@ -225,7 +226,7 @@ export function modelAfterEngineSwitch(
   if (model === null) return null
   switch (to) {
     case 'claude':
-      return (MODEL_OPTIONS as readonly string[]).includes(model) ? model : null
+      return (MODEL_OPTIONS as readonly string[]).includes(model) || isClaudeModel(model) ? model : null
     case 'codex':
       return codexModels.includes(model) ? model : null
     case 'agy':

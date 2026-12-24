@@ -1,4 +1,4 @@
-// API list prices, USD per MTok (claude-api skill, cached 2026-10-06).
+// API list prices, USD per MTok (claude-api skill, cached 2026-12-10). Every model claudeModels.ts offers has a row.
 export interface Rates {
   input: number
   output: number
@@ -22,11 +22,19 @@ const rates = (input: number, output: number, cacheRead: number, cacheWrite5m: n
 })
 
 export const PRICING: Record<string, ModelPricing> = {
+  'claude-fable-5-2': { base: rates(8, 40, 0.2, 10, 16), fastMultiplier: 2 },
   'claude-fable-5-1': { base: rates(10, 50, 0.25, 12.5, 20) },
+  'claude-fable-5': { base: rates(10, 50, 1, 12.5, 20) },
+  'claude-opus-5-6': { base: rates(4, 20, 0.2, 5, 8) }, // no fast mode
   'claude-opus-5-5': { base: rates(4, 20, 0.2, 5, 8), fastMultiplier: 2 },
   'claude-opus-5': { base: rates(5, 25, 0.5, 6.25, 10), fastMultiplier: 2 },
-  'claude-sonnet-5-5': { base: rates(2, 10, 0.2, 2.5, 4) },
+  'claude-opus-4-8': { base: rates(5, 25, 0.5, 6.25, 10) },
+  'claude-opus-4-7': { base: rates(5, 25, 0.5, 6.25, 10) },
+  'claude-opus-4-6': { base: rates(5, 25, 0.5, 6.25, 10) },
+  'claude-sonnet-5-6': { base: rates(2, 10, 0.1, 2.5, 4) },
+  'claude-sonnet-5-5': { base: rates(2, 10, 0.1, 2.5, 4) },
   'claude-sonnet-5': { base: rates(2, 10, 0.2, 2.5, 4) },
+  'claude-sonnet-4-6': { base: rates(3, 15, 0.3, 3.75, 6) },
   'claude-haiku-5-5': {
     base: rates(0.1, 0.5, 0.01, 0.125, 0.2),
     longPrompt: { over: 100_000, rates: rates(0.5, 2.5, 0.05, 0.625, 1) }

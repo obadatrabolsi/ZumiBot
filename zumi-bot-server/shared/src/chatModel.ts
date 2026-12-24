@@ -1,12 +1,13 @@
+import { CLAUDE_MODELS, claudeModelRank, isClaudeAlias, isClaudeModel, type ClaudeModel } from './claudeModels'
 import { assertNever, type Engine } from './engine'
 
-/** The models a command may name, cheapest first. */
-export const COMMAND_MODELS = ['haiku', 'sonnet', 'opus'] as const
-export type CommandModel = (typeof COMMAND_MODELS)[number]
+/** The models a command may name: every Claude alias and pinned version (claudeModels.ts). */
+export const COMMAND_MODELS = CLAUDE_MODELS
+export type CommandModel = ClaudeModel
 
-export const isCommandModel = (v: unknown): v is CommandModel => typeof v === 'string' && (COMMAND_MODELS as readonly string[]).includes(v)
+export const isCommandModel = isClaudeModel
 
-const rank = (m: string | null | undefined): number => (isCommandModel(m) ? COMMAND_MODELS.indexOf(m) : -1)
+const rank = claudeModelRank
 
 /**
  * The model a single chat's turn runs on. The prompt cache belongs to one model, so a running session never moves to a
@@ -35,7 +36,8 @@ const GROK_ONLY_MODEL = /^grok-/i
 const AGY_ONLY_MODEL = /^gemini-/i
 
 function nativeFits(model: string): boolean {
-  return CODEX_MODEL.test(model) && !isCommandModel(model) && model.toLowerCase() !== 'inherit' && !CODEX_ONLY_MODEL.test(model)
+  // Only Claude's aliases are refused: Antigravity hosts some Claude models under their full ids.
+  return CODEX_MODEL.test(model) && !isClaudeAlias(model) && model.toLowerCase() !== 'inherit' && !CODEX_ONLY_MODEL.test(model)
 }
 
 /**
@@ -45,7 +47,7 @@ function nativeFits(model: string): boolean {
 export const acpModelIdOk = (model: string): boolean => CODEX_MODEL.test(model) && model.toLowerCase() !== 'inherit'
 
 /**
- * Whether a model picked by hand is one a chat on this engine can run: Claude's three, a Codex name that is none of them,
+ * Whether a model picked by hand is one a chat on this engine can run: a Claude alias or version, a Codex name that is no alias,
  * or a plain id for an ACP agent (checked against the session when the turn starts). A remote agent's model is its server's.
  */
 export function modelFits(engine: Engine, model: string): boolean {
@@ -53,7 +55,7 @@ export function modelFits(engine: Engine, model: string): boolean {
     case 'claude':
       return isCommandModel(model)
     case 'codex':
-      return CODEX_MODEL.test(model) && !isCommandModel(model)
+      return CODEX_MODEL.test(model) && !isClaudeAlias(model)
     case 'agy':
       return nativeFits(model) && !GROK_ONLY_MODEL.test(model)
     case 'grok':

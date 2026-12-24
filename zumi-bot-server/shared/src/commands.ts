@@ -1,4 +1,6 @@
 import { isCommandModel, type CommandModel } from './chatModel'
+
+export const COMMAND_MODEL_ISSUE = 'Model must be fable, opus, sonnet, haiku or a Claude version such as claude-opus-5-6'
 import type { CommandEngine } from './engineCommands'
 import { TODO_NAME } from './todos'
 
@@ -8,7 +10,7 @@ export interface AgentCommand {
   description: string
   prompt: string
   todos?: true // using it always builds the chat's to-do list, as if the message began with /todo
-  model?: string // opus, sonnet or haiku: the model a chat it starts runs on (see chatModel.ts); kept as written for the editor
+  model?: string // a Claude alias or version (claudeModels.ts): the model a chat it starts runs on (see chatModel.ts); kept as written for the editor
 }
 
 /** What the composer menu needs; the prompt stays on the server. */
@@ -63,7 +65,7 @@ export function commandIssue(list: readonly AgentCommand[], index: number): stri
   if (/[\r\n]/.test(c.description.trim())) return 'Description must be one line'
   if (c.prompt.trim() === '') return 'Prompt is required'
   if (c.prompt.length > COMMAND_PROMPT_MAX) return `Prompt is longer than ${COMMAND_PROMPT_MAX} characters`
-  if (c.model !== undefined && !isCommandModel(c.model)) return 'Model must be opus, sonnet or haiku'
+  if (c.model !== undefined && !isCommandModel(c.model)) return COMMAND_MODEL_ISSUE
   return null
 }
 

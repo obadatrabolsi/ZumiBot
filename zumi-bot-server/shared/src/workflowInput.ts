@@ -1,3 +1,4 @@
+import { CLAUDE_MODELS } from './claudeModels'
 import { BROWSER_WAIT_MAX, BROWSER_WAIT_MIN, RECORDING_STEPS_MAX, parseBrowserAction } from './browserRecording'
 import { leadingCommand, type CommandPick } from './commands'
 import { JEV_CONDITION_MAX } from './jev'
@@ -79,7 +80,7 @@ const KINDS: readonly StepKind[] = [
   'browser'
 ]
 const members = (v: unknown): string[] => list(v).map(id)
-const MODELS: readonly ModelAlias[] = ['opus', 'sonnet', 'haiku']
+const MODELS: readonly ModelAlias[] = CLAUDE_MODELS
 const EFFORTS: readonly Effort[] = ['low', 'medium', 'high']
 
 function fail(): never {

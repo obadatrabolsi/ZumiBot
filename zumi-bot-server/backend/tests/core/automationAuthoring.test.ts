@@ -375,7 +375,7 @@ describe('workflowFromAuthoring', () => {
       [withSteps([agent('Find Tags')]), /such as "find-tags"/],
       [withSteps([agent('find_tags')]), /such as "find-tags"/],
       [withSteps([{ ...agent('a'), kind: 'trigger' }]), /kind/],
-      [withSteps([{ ...agent('a'), model: 'gpt' }]), /model must be opus, sonnet or haiku/],
+      [withSteps([{ ...agent('a'), model: 'gpt' }]), /model must be fable, opus, sonnet, haiku or a Claude version/],
       [withSteps([{ handle: 'a', kind: 'wait', minutes: 'five' }]), /minutes must be a number/],
       [withSteps([{ handle: 'a', kind: 'llm', prompt: 'p', cwd: '/x' }]), /no field "cwd"/],
       [withEdge({ from: 'nowhere', to: 'filter' }), /comes from "nowhere"/],

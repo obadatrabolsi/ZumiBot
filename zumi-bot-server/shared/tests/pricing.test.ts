@@ -1,10 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { CODEX_PRICING, canonicalModel, priceCodex, priceMessage, priceProtocolTurn, type MessageTokens } from '@zumibot/shared/pricing'
+import { CLAUDE_VERSIONS } from '@zumibot/shared/claudeModels'
+import {
+  CODEX_PRICING,
+  PRICING,
+  canonicalModel,
+  priceCodex,
+  priceMessage,
+  priceProtocolTurn,
+  type MessageTokens
+} from '@zumibot/shared/pricing'
 
 const zero: MessageTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, fast: false }
 const M = 1_000_000
 
 describe('pricing', () => {
+  it('prices every Claude version a picker offers', () => {
+    for (const m of CLAUDE_VERSIONS) expect(PRICING[m], m).toBeDefined()
+    expect(priceMessage('claude-fable-5-2', { ...zero, input: M, output: M })).toBeCloseTo(48)
+    expect(priceMessage('claude-opus-5-6', { ...zero, input: M, cacheRead: M })).toBeCloseTo(4.2)
+    expect(priceMessage('claude-sonnet-5-6', { ...zero, cacheRead: M })).toBeCloseTo(0.1)
+  })
   it('canonicalModel strips a date suffix', () => {
     expect(canonicalModel('claude-haiku-4-5-20251001')).toBe('claude-haiku-4-5')
     expect(canonicalModel('claude-opus-5-5')).toBe('claude-opus-5-5')

@@ -61,10 +61,10 @@ async function stop() {
 }
 
 // Two logged assistant messages of the old chat, claude-sonnet-5-5 (shared/src/pricing.ts: input 2, output 10,
-// cache read 0.2, 5m cache write 2.5 USD per MTok; the lines carry no TTL split, so every write is a 5m write):
-//   m1: 10000*2 + 20000*10 + 500000*0.2 + 100000*2.5 = 20000 + 200000 + 100000 + 250000 = 570000 / 1e6 = 0.57
-//   m2:  5000*2 + 10000*10 + 200000*0.2 +      0*2.5 =  10000 + 100000 +  40000 +      0 = 150000 / 1e6 = 0.15
-const EXPECTED_ESTIMATE = '$0.72'
+// cache read 0.1, 5m cache write 2.5 USD per MTok; the lines carry no TTL split, so every write is a 5m write):
+//   m1: 10000*2 + 20000*10 + 500000*0.1 + 100000*2.5 = 20000 + 200000 +  50000 + 250000 = 520000 / 1e6 = 0.52
+//   m2:  5000*2 + 10000*10 + 200000*0.1 +      0*2.5 =  10000 + 100000 +  20000 +      0 = 130000 / 1e6 = 0.13
+const EXPECTED_ESTIMATE = '$0.65'
 const logLine = (id, ts, u) =>
   JSON.stringify({
     type: 'assistant',

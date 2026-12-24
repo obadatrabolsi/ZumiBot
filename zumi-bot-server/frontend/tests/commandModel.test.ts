@@ -4,13 +4,20 @@ import type { AgentSummary, ChatMeta } from '@zumibot/shared/types'
 import { chatModelSource, commandModelOptions, modelPicker, newChatModelSource } from '../src/state/commandModel'
 
 describe('commandModelOptions', () => {
-  it("offers the agent's model and the three it can name", () => {
-    expect(commandModelOptions(undefined)).toEqual([
+  it("offers the agent's model, the four aliases and every pinned version", () => {
+    const options = commandModelOptions(undefined)
+    expect(options.slice(0, 6)).toEqual([
       ['', "Agent's model"],
-      ['opus', 'Opus'],
-      ['sonnet', 'Sonnet'],
-      ['haiku', 'Haiku']
+      ['fable', 'Fable (latest)'],
+      ['opus', 'Opus (latest)'],
+      ['sonnet', 'Sonnet (latest)'],
+      ['haiku', 'Haiku (latest)'],
+      ['claude-fable-5-2', 'Fable 5.2']
     ])
+    expect(options).toContainEqual(['claude-opus-5-6', 'Opus 5.6'])
+    expect(options).toContainEqual(['claude-sonnet-5-6', 'Sonnet 5.6'])
+    expect(options).toContainEqual(['claude-haiku-4-5', 'Haiku 4.5'])
+    expect(options.at(-1)).toEqual(['claude-haiku-4-5', 'Haiku 4.5'])
   })
   it('keeps a value typed into the file as its own option, so the select shows it', () => {
     expect(commandModelOptions('gpt-5').at(-1)).toEqual(['gpt-5', 'gpt-5 (not valid)'])
@@ -51,16 +58,28 @@ describe('modelPicker', () => {
     expect(view(chat(), agent('opus'))).toMatchObject({ label: 'Default (Opus)', current: null })
     expect(view(chat(), agent())?.label).toBe('Default model')
     expect(view(chat(), agent('inherit'))?.label).toBe('Default model')
-    expect(view(chat(), agent('claude-opus-5-5'))?.label).toBe('Default (claude-opus-5-5)')
+    expect(view(chat(), agent('claude-opus-5-5'))?.label).toBe('Default (Opus 5.5)')
   })
 
-  it('offers Default and the three models, Default first, each with a plain line', () => {
-    expect(view(chat(), agent('opus'))?.options).toEqual([
+  it('offers Default, the aliases with a plain line each, then every pinned version', () => {
+    const options = view(chat(), agent('opus'))?.options ?? []
+    expect(options.slice(0, 6)).toEqual([
       { model: null, label: 'Default (Opus)', hint: "The agent's own choice" },
-      { model: 'opus', label: 'Opus', hint: 'Most capable, slower, uses more of your plan' },
-      { model: 'sonnet', label: 'Sonnet', hint: 'Strong and quicker, a good everyday pick' },
-      { model: 'haiku', label: 'Haiku', hint: 'Fastest and lightest, for simple tasks' }
+      { model: 'fable', label: 'Fable (latest)', hint: 'The most capable, for the hardest work; costs the most' },
+      { model: 'opus', label: 'Opus (latest)', hint: 'Very capable, slower, uses more of your plan' },
+      { model: 'sonnet', label: 'Sonnet (latest)', hint: 'Strong and quicker, a good everyday pick' },
+      { model: 'haiku', label: 'Haiku (latest)', hint: 'Fastest and lightest, for simple tasks' },
+      { model: 'claude-fable-5-2', label: 'Fable 5.2' }
     ])
+    expect(options).toContainEqual({ model: 'claude-opus-5-6', label: 'Opus 5.6' })
+  })
+
+  it('names a pinned version on the button, and a picked one runs as picked', () => {
+    expect(view(chat({ model: 'claude-opus-5-6', modelByHand: true }), agent('opus'))).toMatchObject({
+      label: 'Opus 5.6',
+      current: 'claude-opus-5-6'
+    })
+    expect(view(chat(), agent('claude-fable-5-2'))?.label).toBe('Default (Fable 5.2)')
   })
 
   it('shows the model a command set, and the one picked by hand, each checked in the menu', () => {

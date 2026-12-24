@@ -56,13 +56,14 @@ import { StepTest } from './StepTest'
 import { StepIcon } from './WorkflowIcons'
 import { MenuSearch } from './MenuSearch'
 import { SearchSelect } from './SearchSelect'
+import { CLAUDE_ALIASES, CLAUDE_VERSIONS, claudeModelLabel } from '@zumibot/shared/claudeModels'
 
 // The server's cap on a step name (NAME_MAX in workflowInput.ts).
 const STEP_NAME_MAX = 100
+// Cheapest alias first, as before; then every pinned version.
 const MODELS: { value: ModelAlias; label: string }[] = [
-  { value: 'haiku', label: 'Haiku' },
-  { value: 'sonnet', label: 'Sonnet' },
-  { value: 'opus', label: 'Opus' }
+  ...CLAUDE_ALIASES.map((m) => ({ value: m, label: `${claudeModelLabel(m)} (latest)` })),
+  ...CLAUDE_VERSIONS.map((m) => ({ value: m, label: claudeModelLabel(m) }))
 ]
 const EFFORTS: { value: Effort; label: string }[] = [
   { value: 'low', label: 'Low' },
